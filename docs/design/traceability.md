@@ -19,17 +19,17 @@ Rules:
 |---|---|---|---|---|---|---|---|---|---|---|
 | 1 | Know the read-only build cannot write to or remove from any location | foundations-and-simulator | enables 0 to 1 | | P1, P4 | enables ring 0 and 1 | 2, 4 (rules 11 to 13), 8 | core types of the eleven words; `Observe`, `Write`, `Remove`, `Clock`; build flavours and the read-only build check | none | |
 | 2 | Keep Gardener's memory in one file I can back up and restart from | foundations-and-simulator | 0, 1 | | P5, P1 | supports J1 to J10 | 2, 4 (rules 7, 9) | `StateStore`; the state's tables; the event schema; migrations; the instance lock | 1 | |
-| 3 | Describe my lab in one configuration file and check it before anything runs | foundations-and-simulator | 0 | | P6, P2 | J1.1, J10.1 | 2, 11 | the site configuration schema; the policy keys; per-action modes; `check-config` | 1 | |
+| 3 | Describe my lab in one configuration file and check it before anything runs | foundations-and-simulator | 0 | | P6, P2 | J1.1, J10.1 | 2, 11 | the site configuration schema; the policy keys (including `reclaim.comparison_window`, `api.request_timeout`, `api.concurrent_requests_max`, `[api] listen`, `[kinds.model] manifest_name`); per-action modes; `check-config` | 1 | |
 | 4 | Explore a lab that does not exist, with faults I choose | foundations-and-simulator | enables 0 | | P1, P4, P5 | enables ring 0 | 8 | the test kit; the fault list; the scenario file format; `gardener sim` | 1, 2, 3 | |
 | 5 | Get a complete, trustworthy answer from every machine, or a clear failure | observe-and-report | 1 | | P1, P2, P4 | J1.2 | 3, 4 (rule 3) | the probe's framed protocol; the probe binary; the local and ssh `Observe` implementations; the pinned-probe-hash check; `gardener observe` | 1, 2, 3, 4 | asks story 1 (`ObservedEntry` gains entry type, open state and inline content; `ObserveRequest` gains inline names; `LocationPath` holds raw bytes) and story 2 (copy records carry entry type and open state; `Mutation` gains detach and mark-verified; the location record exposes last attempt and last complete observation) |
 | 6 | Recognise the models already in my store and on my machines | observe-and-report | 1 | | P2, P4 | J1.3 | 2, 5 | `Kind`; the model kind; the identity and sampled-signature algorithms; the copy views, `gardener copies`, `GET /copies`, `GET /assets/{id}/copies` | 1, 2, 5 | asks story 3 (`[kinds.model]` setting) and story 5 (protocol gains inline small-file content, version bump) |
 | 7 | See what a sweep found as one report, with the unattributed total first | observe-and-report | 1 | | P1, P2, P4 | J1.4 | 2 (states), 3 | `plan` (state derivation); the sweep; the report read model; `sweep.completed`; `gardener sweep`, `gardener report`, `GET /report`, `GET /sweeps/{correlation}/changes` | 2, 3, 6 | the summary event is story 2's |
-| 8 | Run Gardener as one process and ask it questions from the command line | surfaces | 1 | | P6 | J1.4, J9.1 | 1.3, 11 | the host contract; the HTTP API framework (version, identity, errors, pagination); the CLI | 2, 3, 7 | |
-| 9 | See what could be reclaimed, with evidence, before anything is removed | observe-and-report | 1 | | P1, P6 | J7.1, J7.2 (advisory) | 3 (reclaim) | `reclaim`; the proposal record; the proposal log and hit rate | 7, 8 | |
-| 10 | Compare Gardener's report with another count of the same lab | observe-and-report | enables 1 to 2 | | P1, P6 | enables the ring 1 exit | 8 | the compare listing format and command | 7, 8 | |
-| 11 | See who owns each file and mark which models are originals | projects-and-attribution | 1 | | P2, P4 | J1.5, J1.6 | 2 (project, class) | project proposals; the project and class actions and their API resources and CLI commands | 2, 7, 8 | |
-| 12 | See the state of the lab in one look on a dashboard | surfaces | 1 | | P1, P2, P6 | J1.4, J7.2, J9 | 1.3 | the dashboard's pages | 8, 9, 11 | |
-| 13 | Let an AI agent explore and ask about the lab | surfaces | 1 | | P5, P6 | J1.4, J7.2, J9 | 1.3 | the MCP server's tools and resources | 8, 9, 11 | |
+| 8 | Run Gardener as one process and ask it questions from the command line | surfaces | 1 | | P6 | J1.4, J9.1 | 1.3, 11 | the host contract; the HTTP API framework (version, identity, errors, pagination and clamping, channels, `Access::Answers`, the resource registry, `PostSweepHook` and its registry, the static-asset hook, `hostile-ranges.json`); the CLI framework and exit statuses (including `Incomplete`); `gardener daemon`, `health`, `status`, `version`, `locations`, `assets`, `events`, `state backup`; `GET /status`, `/locations`, `/assets`, `/events`, `/health/*` | 2, 3, 7 | |
+| 9 | See what could be reclaimed, with evidence, before anything is removed | observe-and-report | 1 | | P1, P6 | J7.1, J7.2 (advisory) | 3 (reclaim) | `reclaim`; the proposal record, log and hit rate; `ReclaimHook`; `gardener reclaim`; `GET /reclaim-proposals`; the events `reclaim.*`; crate `gardener-reclaim` | 2, 6, 7, 8 | |
+| 10 | Compare Gardener's report with another count of the same lab | observe-and-report | enables 1 to 2 | | P1, P6 | enables the ring 1 exit | 8 | the compare listing format; `gardener compare check, format, explain, history` (`explain` and `history` go beyond the first plan and are separable); the events `compare.*`; crate `gardener-compare` | 7, 8 | |
+| 11 | See who owns each file and mark which models are originals | projects-and-attribution | 1 | | P2, P4 | J1.5, J1.6 | 2 (project, class) | project proposals by path prefix; a person's answers (adopt, reject, edit, merge, split, release, reconsider, state a class); `ProjectHook`; `gardener projects`, `gardener class`; `GET /projects`, `/project-proposals`, `/class-questions` and the answer forms; the events `project.*`, `asset.class_stated`; crate `gardener-project` | 2, 7, 8 | |
+| 12 | See the state of the lab in one look on a dashboard | surfaces | 1 | | P1, P2, P6 | J1.4, J7.2, J9 | 1.3 | the dashboard's pages (under `/dashboard/`), its page manifest and its command-text table | 8, 9, 11 | |
+| 13 | Let an AI agent explore and ask about the lab | surfaces | 1 | | P5, P6 | J1.4, J7.2, J9 | 1.3 | the MCP server's tools (eighteen, read-only) and resources; the surface parity test crate | 8, 9, 11, 12 | |
 
 ## Placeholders
 
@@ -100,7 +100,7 @@ is created. An interface with no owner when a story needs it means the story is 
 |---|---|---|---|
 | `plan` (pure function) | function | architecture 5.2, 7.1 | 7 |
 | `reclaim` (pure function) | function | architecture 5.2, 7.7 | 9 |
-| `Observe` | trait | architecture 5.3 | 1 (definition); 5 (implementations) |
+| `Observe` | trait | architecture 5.3 | 1 (definition); 5 (the local and ssh implementations); 4 (the simulated fleet) |
 | `Write` | trait | architecture 5.3 | 1 (definition) |
 | `Remove` | trait | architecture 5.3 | 1 (definition) |
 | `Transport` | trait | architecture 5.3 | |
@@ -138,3 +138,6 @@ is created. An interface with no owner when a story needs it means the story is 
 Natural groupings of related features, not releases: foundations-and-simulator, observe-and-report, surfaces,
 projects-and-attribution, keep-safe, make-room, provision-and-prepare, project-lifecycle, archive, history, databases,
 transforms-and-summaries, other-kinds, integrations. A release is a tag cut after any story that leaves the system usable.
+| `Evidence::digest` | function | architecture 7.6 | 2 |
+| `PostSweepHook` and its registry; the static-asset hook; `hostile-ranges.json`; `Access` and `ExitStatus` | API | architecture 5.5, 9.1 | 8 |
+| the API resources of the data a story defines (`/copies` 6, `/report` and `/sweeps` 7, `/reclaim-proposals` 9, `/projects`, `/project-proposals`, `/class-questions` 11, `/status`, `/locations`, `/assets`, `/events`, `/health/*` 8) | API | architecture 5.5 | the story named |
