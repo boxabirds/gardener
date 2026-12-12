@@ -27,8 +27,9 @@ stories already created. Until it does, every story passes this gate **before** 
 result is posted as a comment on the story.
 
 1. **Vocabulary.** Only the eleven words and the derived words (action, approval level, disposition). No synonym
-   (search for node, blob, agent, catalogue, ledger, tombstone and the like).
-2. **Problem trace.** It serves at least one of P1 to P6 in `architecture.md` section 1. If it serves none, stop and
+   (search for node, blob, agent (an "AI agent" is an actor, section 1.3), catalogue, ledger, tombstone and the like).
+2. **Problem trace.** It serves at least one of P1 to P6 in `baseline.md` section 1.2, and names the journey steps
+   (`Jn.m`, baseline section 1.4) it implements. If it serves no problem or implements no step, stop and
    ask the owner.
 3. **Boundary.** Core names no scheduler, site or transport. Nothing allocates compute. No site name, address, path or
    account appears anywhere.

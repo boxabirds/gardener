@@ -13,7 +13,8 @@ asks a person before anything that destroys or commits.
 ## The problem
 
 Without something whose job it is to own them, these things happen. All of them were measured on a real seven-machine
-lab (numbers are in the [baseline](docs/design/baseline.md#9-what-the-first-site-showed)):
+lab (the [baseline](docs/design/baseline.md#12-the-problems) gives each with examples, and the first site's numbers are in
+[section 9](docs/design/baseline.md#9-what-the-first-site-showed)):
 
 1. **Disk fills with data nobody can safely remove.** Models fetched straight onto whichever machine needed them,
    the same finished models on three machines at once, and cleaning done by hand at a crisis, from a list that can be
@@ -121,8 +122,9 @@ The design was checked against what already exists, so as not to rebuild it.
 
 ## Reading order
 
-1. [`docs/design/baseline.md`](docs/design/baseline.md): the concepts, the loops, the boundaries, and what is and is not
-   this repository's concern.
+1. [`docs/design/baseline.md`](docs/design/baseline.md): the product vision (the problems, who takes part, and the service
+   blueprint of ten journeys), then the concepts, the loops, the boundaries, and what is and is not this repository's
+   concern.
 2. [`docs/design/architecture.md`](docs/design/architecture.md): the abstractions, crate layout, safety protocol, testing,
    and how a site's existing scripts are replaced.
 3. [`pocs/baby-rucio-poc-1.md`](pocs/baby-rucio-poc-1.md): the proof of concept on Rucio.

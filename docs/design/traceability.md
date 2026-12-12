@@ -9,13 +9,13 @@ Rules:
 - One row per story, added in the same commit as the story's PRD and design.
 - **Each interface has exactly one owner story.** Two stories claiming one row is the contradiction this page exists to
   show.
-- Problems are P1 to P6 of `architecture.md` section 1. Words are those of `baseline.md` section 2.
+- Problems are P1 to P6 of `baseline.md` section 1.2, and journey steps are those of section 1.4. Words are those of `baseline.md` section 2.
 
 ## Stories
 
-| Story | Outcome | Epic | Problems served | Baseline sections touched | Interfaces owned or changed | Depends on | Amendments |
-|---|---|---|---|---|---|---|---|
-| | | | | | | | |
+| Story | Outcome | Epic | Problems served | Journey steps | Baseline sections touched | Interfaces owned or changed | Depends on | Amendments |
+|---|---|---|---|---|---|---|---|---|
+| | | | | | | | | |
 
 ## Interfaces
 

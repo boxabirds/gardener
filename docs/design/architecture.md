@@ -1,27 +1,21 @@
-# Gardener: architecture proposal (revision 2)
+# Gardener: architecture proposal
 
-Status: **proposal, for the owner's review. Nothing here is decided until it is agreed.** This revision starts from the
-problems the owner stated on 11 Dec 2026, and replaces the first draft. `baseline.md` fixes the vocabulary and the
-boundaries (amended on 11 Dec 2026 with the owner's approval; section 3 records what changed) and this page fixes the
-seams: the abstractions, the crate layout, the safety protocol, testing, and the replacement of a site's existing
-scripts. The baseline wins wherever the two differ. Like every page here it names no real machine, address or path.
+Status: **proposal, for the owner's review. Nothing here is decided until it is agreed.** `baseline.md` fixes the
+product vision, the vocabulary and the boundaries; this page fixes the seams: the abstractions, the crate layout, the
+safety protocol, testing, and the replacement of a site's existing scripts. The baseline wins wherever the two differ.
+Like every page here it names no real machine, address or path.
 
 ## 1. The problems
 
-A small lab of machines runs experiments all the time. The experiments need large amounts of disk and other assets, and
-produce similar amounts. Projects pause for a long while, blocked on a person's capacity or feedback, and some finish and
-must be archived. Disk space is the main headache: without something that owns it, it fills with models, logs and other
-exhaust. The wish: a controller, with a person in the loop, that provisions a project's data resources, archives its
-results, and keeps history easy to reach: "what were the results for X", "which version of Y did Z use, and when".
+The problems are defined, with examples, in `baseline.md` section 1.2, and the journeys that address them in section 1.4.
+In short:
 
-| # | Problem | Evidence (first site's survey, `baseline.md` section 9, and its own notes) | What good looks like |
-|---|---|---|---|
-| P1 | **Disk fills with data nobody can safely remove.** | Over 1.8 TiB of models in the agreed folder and 1.3 TiB more in caches and project folders; the same finished models on three machines; a machine at 90% full with over 400 GiB of finished-trial models. Cleaning happens at a crisis, by hand, from a list that can be wrong: a folder listed as finished was a live engine's pack | Headroom is a standing property. A ranked, safe list of reclaimable bytes always exists. Removing is a decision, not an investigation |
-| P2 | **No byte has an owner.** | On four of seven machines most model files had never been through the store | Every byte belongs to a project or is visibly *unattributed*; the unattributed total is the headline number and it falls |
-| P3 | **Projects pause and finish with no ending.** | Projects hold working data for weeks; finished ones are not archived; reactivating is re-provisioning by hand | Pause, finish, archive and reactivate are named transitions, each a short proposal |
-| P4 | **Irreplaceable outputs sit on one machine.** | Fine-tunes, merges and checkpoints existed only where made; the last backup was older than some of them | An original never has fewer copies than policy says, and the report says when it does |
-| P5 | **History is gone.** | "What were the results for X?" and "which version of Y did Z use, and when?" cannot be answered; assets are fetched by hand and nothing records use | Both are one command, answered from a record that outlives the bytes |
-| P6 | **A person's attention is the scarcest resource.** | A sound written policy failed because following it was slower than ignoring it | Decisions arrive batched, each decidable in one reading; silence means "do nothing"; the happy path beats hand-copying |
+- **P1** disk fills with data nobody can safely remove;
+- **P2** no byte has an owner;
+- **P3** projects pause and finish with no ending;
+- **P4** irreplaceable outputs sit on one machine;
+- **P5** history is gone;
+- **P6** a person's attention is the scarcest resource.
 
 Every design choice below is checked against these six. A feature that serves none of them is not in scope.
 
@@ -29,37 +23,20 @@ Every design choice below is checked against these six. A feature that serves no
 
 - **Not a controller of machines. A controller of the data on them.** Which machine runs a job, when, with which GPU,
   stays the scheduler's. "Provisioning a project" means its data workspace and assets, not its compute. The moment
-  Gardener decides where a job runs, it duplicates what the owner said must not be rebuilt (section 12).
+  Gardener decides where a job runs, it duplicates the scheduler (section 12).
 - **Not an interpreter of results.** It can say where a project's results are, what produced them and when. What
   "accuracy was 0.83" means is for the person or agent reading the results.
 - **Not a backup system.** It keeps one promise: an original has the copies its policy requires.
 
-## 3. What changed in `baseline.md`
+## 3. Where the baseline stops and this page starts
 
-The baseline had nine words and two classes. The owner approved these changes on 11 Dec 2026 and they are in the
-baseline now; this section is their record, with the reasons.
-
-1. **A tenth word: Project.** The holder of claims and the owner of produced assets. A project has a state (`declared`,
-   `active`, `paused`, `finished`, `archived`), a workspace (a location and a budget), a template (what it needs, what
-   it produces, and what to do with each kind of output at the end: its **disposition**: `keep`, `archive`, `summarise`
-   or `discard`). Every claim belongs to a project. Anything not yet adopted belongs to the built-in `unattributed`
-   project.
-2. **Class is by cost of loss: three, not two.** `refetchable` (a download away), `regenerable` (made here, remakeable
-   at a cost), `original` (cannot be remade). The baseline's two classes cannot say what to do with finished media or
-   intermediate checkpoints. The first site's own data strategy already uses three.
-3. **The state outlives the bytes, and history is durable.** A retired copy and an archived project leave their
-   record for good. The baseline's "a lost state file costs history, not correctness" no longer holds, because history
-   is now a purpose. Each project's provenance is written into its archive bundle, and the state file is treated as an
-   original.
-4. **A copy has an encoding and can be earmarked.** An encoding says how the bytes on disk relate to the asset's content
-   (raw, or a lossless compression). *Earmarked for removal at T* is a marker on a copy that has been chosen for removal but whose
-   bytes are still there (section 8). Neither adds a concept: both are attributes of a copy.
-5. **An eleventh word: Database** (12 Dec 2026). Live data with a writer Gardener does not control, changed in place, not
-   copyable as files, bound to local disk, verified by the engine, and authoritative in its live form. It is not an asset;
-   its snapshots are (section 19).
-6. **"Catalogue" is "state"; a glossary of terms that are not concepts** (12 Dec 2026). "Catalogue" was a synonym I
-   introduced for the baseline's state. The baseline now defines exhaust, summary, bundle, history, workspace, budget,
-   watermark and provenance once.
+- **The baseline fixes** the eleven words, the classes, the actions, approval levels and dispositions, the project
+  lifecycle, the three loops, the actors and the journeys, and what is and is not this repository's concern.
+- **This page fixes** how those are built: the rules that decide the shape (section 4), the layers (5), the traits (11),
+  the crate layout (13), the probe (14), the process model (15), the tests (16), and the replacement of a site's
+  scripts (17).
+- **Neither fixes** the numbers: periods, thresholds, watermarks, budgets and counts are a site's policy
+  (section 20).
 
 ## 4. Rules that decide the shape
 
@@ -89,15 +66,15 @@ baseline now; this section is their record, with the reasons.
    inbox, CLI, API: approve, object, ask history          job list -> claims;  prepare / release / where
         |                                                       |
  +------v-------------------------------------------------------v--------------------------+
- | PROJECT LAYER   lifecycle state machine, templates, budgets, attribution, dispositions    |  new
+ | PROJECT LAYER   lifecycle state machine, templates, budgets, attribution, dispositions    |
  +-------------------------------------------------------------------------------------------+
- | RECLAIM         a watermark crossing -> ranked proposals ("up to X freed, risk Y")        |  new
+ | RECLAIM         a watermark crossing -> ranked proposals ("up to X freed, risk Y")        |
  | PLAN FUNCTION   world + policy + now -> plan        (pure; it never places compute)       |
  | EXECUTOR        re-check, act through capabilities, verify, record; approvals bind        |
  +-------------------------------------------------------------------------------------------+
  | STATE (outlives bytes): assets, versions, copies, projects, claims,                        |
  |   relations (uses, produced, derived-from, requires, snapshot-of), events                 |
- | HISTORY         read model over the state: used, uses, outputs, timeline                 |  new
+ | HISTORY         read model over the state: used, uses, outputs, timeline                 |
  +-------------------------------------------------------------------------------------------+
  | ADAPTERS  Observe | Write | Remove | Snapshot | Transport | Transform | Kind | Source |   |
  |           Bundle | Scheduler (read side) | Notifier | Store | Clock                       |
@@ -120,7 +97,7 @@ a site is `confirm` whatever the policy says (`baseline.md` section 2, approval 
 
 ## 7. Archiving
 
-Archiving is a **composite** of three of the four transformations the owner named (section 10): a lossless **move**, a
+Archiving is a **composite** of three of the four transformations (section 10): a lossless **move**, a
 deterministic **index**, and an optional lossy **summary**. The lossy part is added alongside; it only becomes a loss if
 the raw exhaust is then discarded by disposition, and then only after it is verified present.
 
@@ -183,13 +160,13 @@ output.
 
 ## 10. Transformation
 
-The owner named four: move, copy, lossless compression, lossy compression. None is a new action. The six actions of the
+Four transformations are named: move, copy, lossless compression, lossy compression. None is a new action. The six actions of the
 baseline stay; what changes is what a copy and a disposition can say.
 
 | Named | In Gardener | Safety |
 |---|---|---|
 | **Move** (archiving) | `place` or the bundle write, then `verify`, then `retire`. Archiving also derives an index and an optional summary (section 7) | The gap between copy and removal is where checking and the person live; an atomic move removes it. A "move" may exist as a CLI macro, never as a primitive |
-| **Copy** (to a backup, or to a node for use) | `place` to a cache; `protect` to a store or offsite | exists |
+| **Copy** (to a backup, or to a machine for use) | `place` to a cache; `protect` to a store or offsite | exists |
 | **Lossless compression** | an *encoding* of a copy: same asset, same identity, different bytes. Test: decoding returns the exact original bytes | decode-and-hash before the raw bytes go |
 | **Lossy compression** (summarise) | a *derived asset* made by a job, then `retire` of the source under disposition `summarise`; the edge is flagged `lossy`. Test: decoding does not return the original | never for an original; never automatic by default; the source is earmarked for removal for a recoverability window; provenance is never summarised |
 
@@ -256,7 +233,7 @@ Full reasoning: `baseline.md` section 7 and `pocs/baby-rucio-poc-1.md`.
 
 | Candidate | Overlap with Gardener | Verdict |
 |---|---|---|
-| **Nomad** | None for seven of the nine original concepts. Partial for location (node, host volume) and claim (an allocation holding a volume) | Stays the scheduler. Three seams: its job list becomes claims; `where(asset)` advises its volume constraints; its event stream is an input |
+| **Nomad** | None for most concepts. Partial for location (node, host volume) and claim (an allocation holding a volume) | Stays the scheduler. Three seams: its job list becomes claims; `where(asset)` advises its volume constraints; its event stream is an input |
 | **Rucio** | Strong on most concepts: replica, rule with lifetime and locks, tombstone then reaper, auditor over dumps, approval | **Build small on its concepts** (provisional, POC 1). It delegates transfer to FTS or Globus, has no confirm step or dry run before deletion, checksums are not SHA-256, no pull from a publisher or registry, and costs more to run than one person's lab should carry |
 | **Kubernetes caches** (KServe's local model cache, Fluid) | `place` only | Need Kubernetes; prior art, not candidates |
 
@@ -358,10 +335,10 @@ A site's scripts fall into four groups. Sorting them honestly is the first migra
 
 | Group | Example from the first site | Becomes |
 |---|---|---|
-| 1. Moves or removes asset bytes | a script that adds to the store, copies to nodes and removes node copies; one that deletes named folders from a node | the actions; the script becomes a thin shim over the CLI, then goes |
+| 1. Moves or removes asset bytes | a script that adds to the store, copies to machines and removes machine copies; one that deletes named folders from a machine | the actions; the script becomes a thin shim over the CLI, then goes |
 | 2. Observes assets or projects | a read-only census across machines; a project census | the sweep and the report, after a parity period |
 | 3. Stages a job's inputs | a prestart step that copies inputs from a share to local disk | `prepare` as the same prestart task |
-| 4. Anything else: host maintenance, backups, monitoring, installs | storage-appliance scrub and snapshot scripts, node installers | not Gardener's; they stay in the site's repository |
+| 4. Anything else: host maintenance, backups, monitoring, installs | storage-appliance scrub and snapshot scripts, machine installers | not Gardener's; they stay in the site's repository |
 
 Per action, not per script:
 

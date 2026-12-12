@@ -1,32 +1,478 @@
-# Gardener: baseline design
+# Gardener: product vision and baseline
 
-Status: baseline, written before any code. It fixes the vocabulary and the boundaries. Everything marked **[open]** is a
-question for the people building it, not a decision. Amended 11 Dec 2026 (owner approved): a tenth word, **project**;
-three classes by cost of loss; durable history; encodings and earmarked copies; reclaim under pressure; the order of work
-moved to story creation. Amended 12 Dec 2026 (owner approved): an eleventh word, **database**; "catalogue" replaced by
-"state"; a glossary of terms that are not concepts. `architecture.md` is the proposal for how it is built.
+Status: baseline, written before any code. Section 1 is the product vision: who Gardener is for, the problems it
+exists to solve, who and what takes part, and the service blueprint that walks the whole lifecycle. Sections 2 onward
+fix the vocabulary and the boundaries. Everything marked **[open]** is a question for the people building it, not a
+decision. `architecture.md` is the proposal for how it is built.
 
-## 1. What Gardener is for
+## 1. Product vision
+
+### 1.1 The vision
 
 **Responsibility, in one sentence: make sure the right assets are in the right place for jobs, and nowhere else for
 longer than they are needed.**
 
-A network that runs AI workloads accumulates large files that are expensive to move and easy to forget: model weights,
-datasets, container images, benchmark records. Without something whose job it is, three things happen. They were all
-observed on the first site (section 9):
+A small lab runs experiments all the time, on a handful of mixed machines and a shared store. The experiments need
+large things (model weights, datasets, container images, benchmark databases) and produce more. Projects start, stall
+for weeks waiting on a person, resume, and end. Today the lab's disks are managed by memory, habit and an occasional
+crisis. Gardener is the gardener of that lab's data: it knows what is planted where, plants what a project needs where
+it will be used, lets nothing sit unclaimed longer than policy allows, clears what is finished, and asks before it pulls
+up anything that cannot grow back.
 
-- Assets are fetched straight onto whichever machine needs them, so no place holds a complete, verified set.
-- Copies stay where they were last used. Disks fill with assets that nothing has opened in weeks.
-- Assets that were expensive to create and exist nowhere else sit beside ones that can be fetched again, with nothing
-  telling them apart.
+What it promises, in words a person can test:
 
-A fourth thing follows from the first three. Nothing links a byte to the work that made or uses it, so no byte can be
-removed safely, and none can be traced afterwards: which version of a model a piece of work used, or where its results
-went. The unit that owns bytes, pauses, finishes and is archived is a **project** (section 2).
+1. **The right place.** A job starts with its assets present and verified, or is told why not, and never finds a
+   half-copied file.
+2. **Nowhere else, for longer than needed.** No copy outlives its use unseen, and room is made *before* a disk is full.
+3. **Nothing irreplaceable is lost.** An original always has the copies its policy requires, and the report says when it
+   does not.
+4. **Nothing is removed unseen.** Removing bytes waits for a person, unless a policy that person wrote says otherwise,
+   and is the last step of a verified chain.
+5. **The past can be asked about.** "What were the results for X?" and "which version of Y did Z use, and when?" are
+   one question each, and the answer outlives the bytes.
+6. **One reading per decision.** A person is asked rarely, in batches, with the evidence on the page. Silence means
+   "do nothing".
 
-Gardener replaces ad-hoc scripts and surveys with **well-defined structures and events**. It is not full automation:
-obvious steps are done by a regular sweep, and steps that destroy or commit something wait for a person to confirm.
-The problems it is built against are listed in `architecture.md` section 1; every feature is checked against them.
+Gardener controls the **data** on the lab's machines, not the machines. Which machine runs a job, and when, stays with
+the scheduler; the boundary is section 11. It is not a backup system (it keeps one promise: an original has the copies
+policy requires), not a monitoring system, and not an interpreter of results.
+
+The first customer is a home lab with seven machines of four kinds and a storage appliance (section 9). Its
+configuration lives in its own private repository; this one works in concepts, and every example below is invented.
+
+### 1.2 The problems
+
+Six problems, from the owner's statement of the need and the first site's survey (section 9). Each has an identifier,
+and every feature and every story is traced to at least one (`CLAUDE.md`, Coherence). A feature that serves none of them
+is not in scope.
+
+The examples are **illustrative**: invented scenarios of the kind the first site met, with invented numbers. None of the
+numbers is a default or a recommendation; thresholds are policy and belong to a site (rule 6, section 4).
+
+#### P1. Disk fills with data nobody can safely remove
+
+*What goes wrong.* Disk space is the main headache. The things that fill it (weights, datasets, checkpoints, logs,
+image layers) are large, and each is somebody's maybe-still-needed.
+
+- A training run dies at step 40,000 because the scratch disk filled. The three largest folders on it are model
+  directories nobody can say are finished.
+- On a Friday afternoon someone runs a disk-usage listing: 1.1 TiB under `models/`. Half of it belongs to a service
+  that has been running for months from a folder that looks like an old download. Deleting the wrong folder takes the
+  service down, so the cleanup is abandoned and a bigger disk is ordered.
+- The same quantised model sits in the shared store, in a tool's download cache, in a per-install folder and in a
+  project directory: four copies, under four names, none linked to another.
+- Space is plentiful on five machines and absent on the sixth, the one with the best GPU. Free space elsewhere is of
+  no use to the next job.
+- Two hundred gigabytes are deleted and the disk shows no change, because a filesystem snapshot still holds the bytes.
+  The person concludes the cleanup "didn't work" and stops trusting the numbers.
+- A disk is *physically* full while the listing of file sizes says it is not, because the files are compressed and the
+  listing counts what they would be uncompressed.
+
+*Why it stays broken.* Removing is the risky act, and nothing records what is safe to remove. Each cleanup is an
+investigation, done at a crisis, from a list that can be wrong.
+
+*What good looks like.* Headroom is a standing property. A ranked, safe list of reclaimable bytes always exists, each
+item with the evidence that makes it safe (another verified copy, no live claim). Removing is a decision, not an
+investigation. *How we would know:* no run has failed for lack of space that a policy could have prevented; a person
+spends minutes, not an afternoon, on a cleanup.
+
+#### P2. No byte has an owner
+
+*What goes wrong.* Nothing links a byte to the work that made or uses it, so no byte can be removed with confidence or
+traced afterwards.
+
+- A 40 GiB directory called `final2` sits in a home folder. The person who made it moved to another project in the
+  spring. Nobody knows whether anything reads it.
+- The same dataset has been downloaded into three project folders. Each project believes it owns its copy, and none
+  knows another exists.
+- A notebook wrote 300 GiB of checkpoints to a scratch path. Whether the project that wrote them is alive can only be
+  answered by asking its author.
+- A tool's cache directory holds the weights for four projects. Which project would miss which file?
+- On four of the first site's seven machines, most model files had never been through the store at all.
+
+*Why it stays broken.* Ownership is a fact that lives in people's heads and goes when attention moves. Asking people to
+declare ownership up front fails the first time a person is busy.
+
+*What good looks like.* Every byte belongs to a project or is visibly **unattributed**. Gardener *proposes* projects
+from what it observes (folder layout, job names, claims) and a person confirms. The unattributed total is the headline
+number of every report, and it falls. *How we would know:* the headline falls week on week, and a person can answer
+"whose is this?" for any file in one command.
+
+#### P3. Projects pause and finish with no ending
+
+*What goes wrong.* Work stalls for weeks on a person's capacity or feedback, and finishes without a close.
+
+- A project is waiting on a collaborator's comments. Its 600 GiB workspace sits on the fastest disk for six weeks, and
+  the next project cannot start.
+- Resuming, three months later, takes a day: which models, which dataset version, which machine? Then the dataset turns
+  out to have changed upstream, and the earlier results can no longer be reproduced from what is now on disk.
+- A project finishes. The results are in a notebook, the raw outputs in a folder, fifty checkpoints in another. "Archived"
+  means someone copied a folder to the store under a name nobody can search.
+- A finished project's fifty checkpoints are all kept, because nobody can say which one was the result, or deletes all
+  of them, including the one that was.
+- A project is abandoned without anyone saying so. Its data is indistinguishable from a project that is merely quiet.
+
+*Why it stays broken.* Pausing, finishing and resuming have no names, so nobody is ever asked to do them. The default
+is to leave everything in place, forever.
+
+*What good looks like.* **Pause, finish, archive and resume** are named transitions, each a short proposal with its
+effects stated. A finished project leaves a self-describing record of what it used, what it produced and where it all
+is. Resuming is one step, and says what has changed since. *How we would know:* a paused project holds no cache it does
+not need; a finished project has a verified bundle; resuming needs no detective work.
+
+#### P4. Irreplaceable outputs sit on one machine
+
+*What goes wrong.* The most valuable bytes are the ones made here, and they are the least protected.
+
+- A week-long fine-tune lives only on the machine that trained it. The nightly backup skipped that machine because it
+  was asleep, and nobody noticed.
+- A merged model is made from two bases. The recipe is in a shell history that has since rotated.
+- A hand-curated dataset sits in one person's home directory.
+- The "backup" of a model made on site is a copy into another folder on the same disk.
+- An analytics database is backed up by copying its file while a service is writing to it. The copy is torn, and the
+  problem is found at the restore.
+- A database is placed on a network share to "save space", and its engine silently corrupts it under concurrent use.
+- The store's folder for originals is empty, while fine-tunes and checkpoints made on site exist only where they were
+  made, some newer than the last backup of those machines (first site).
+
+*Why it stays broken.* Nothing tells an original from a download, so everything gets the same (low) care, or none.
+
+*What good looks like.* Every asset has a class by cost of loss: `refetchable`, `regenerable` or `original`. An original
+never has fewer verified copies, in fewer roles, than policy says, and the report says when it does. A database is
+protected by the engine's own snapshot, never by copying a live file. *How we would know:* an unprotected-originals
+count that is zero, or visibly the headline.
+
+#### P5. History is gone
+
+*What goes wrong.* The two questions the lab most needs answered cannot be.
+
+- "Which model did the March run use?" is answered by reading file modification times and hoping.
+- A reviewer asks which dataset version a published result used. The team has pulled from upstream twice since, into the
+  same folder name.
+- A result cannot be reproduced because the model it used has since been replaced, in place, by a newer revision under
+  the same name.
+- "What were the results for project X?" The answer is in four places, and one of them is a machine that has been
+  rebuilt.
+- An AI agent is asked to summarise last quarter's work. There is nothing to read but directory listings.
+- A copy was removed last month. Nobody can say who agreed, or what evidence they had.
+
+*Why it stays broken.* Assets are fetched by hand and nothing records use. A changed asset overwrites the old one under
+the same name, so even correct records would point at the wrong bytes.
+
+*What good looks like.* An asset is immutable and identified by content; a change is a new version. Use is recorded as a
+claim with times. Both questions are one command, answered from a record that outlives the bytes, in a form a person or
+an AI agent can read. *How we would know:* both questions are answerable for any project that went through `prepare`,
+and the answer says plainly where it is only "last seen at" rather than "used".
+
+#### P6. A person's attention is the scarcest resource
+
+*What goes wrong.* A tool that asks too much, or too vaguely, is switched off or ignored.
+
+- A sound written policy fails because following it is slower than ignoring it. The first site had one.
+- Forty proposals arrive at nine in the morning, each needing an investigation, so the person approves all of them or
+  none.
+- A prompt arrives at midnight for something that could wait until Monday.
+- A confirmation says "delete 12 files?" with no evidence, so the person goes and looks, and the tool has saved no time.
+- An approval given on Monday is acted on on Thursday, after the situation it was given for has changed.
+
+*Why it stays broken.* Tools are designed for the happy path of automation, or for the safety of asking about everything.
+
+*What good looks like.* Decisions arrive batched and each can be decided in one reading, with the evidence, the effect
+and what it frees. Silence means "do nothing". The happy path (a job asks, a job gets) is faster than hand-copying. An
+approval is bound to the evidence it was given on, and is void if the evidence changes. *How we would know:* the
+proportion of proposals decided in one reading, and the number of proposals per week, both stay in a range the owner
+sets.
+
+### 1.3 Who and what takes part
+
+An **actor** is anyone or anything that does something in a journey: a person, a scheduler, a machine and its operating
+system, an outside service, an AI agent, or Gardener itself. Naming them matters because each needs something different
+from the same lifecycle, and because three of them are not people.
+
+| Actor | Kind | What it wants | How it takes part | Gardener never |
+|---|---|---|---|---|
+| **Owner** | person | Disks that do not fill, nothing lost, few and clear decisions | Writes policy; confirms or objects to proposals; reads the report. In a small lab, often the same person as the researcher | asks without evidence, or acts on silence where a person is required |
+| **Researcher** | person | Assets there when a job starts; results that can be found later | Starts, pauses, resumes and finishes projects; declares results; asks history | makes them declare ownership in advance, or move their files by hand |
+| **Scheduler** | service | Assets ready before a job's main task, a clear "not yet" if not | Turns jobs into claims; calls `prepare` and `release`; may ask where an asset already is | decides which machine runs a job |
+| **Job** | program | Its inputs, a place to write, an honest failure | Calls `prepare`; reads assets; writes outputs and declares results; ends, or dies | needs to know a path in advance, or to care where a copy lives |
+| **Machine** and its **operating system** | system | (passive) | Holds copies; reports its free space, filesystem type and files; sleeps, reboots, fills up, snapshots. Its timer starts the sweep. It is observed through a short-lived probe | is changed except through a capability the plan was given; trusts what a machine says without reading it back |
+| **Outside source** | service | (passive) | A model publisher, a container registry, a dataset host: where `refetchable` assets come from | uploads to one, or treats it as a store |
+| **Store** and **offsite** | location | (passive) | Authoritative, durable holders of copies, bundles and the state file's own backup | treats a cache as one |
+| **Notifier channel** | service | Delivering a proposal and taking an answer | Chat, email or a pager: how the owner is reached and answers | stores a credential; relies on the answer's arriving |
+| **AI agent** | software | The same as a researcher, in machine-readable form | Three roles (below) | confirms a removal |
+| **Gardener** | software | The lab's data in order | Observes, plans, proposes, acts when allowed, records | allocates compute, holds a secret, or acts on a claim it was not given |
+
+An AI agent can take three roles, each already served by an interface that exists for a person:
+
+- **As a researcher.** It runs experiments: calls `prepare` and `release`, declares results, and asks history. It needs
+  answers a program can act on: paths, or "not yet" with a reason and what would change it.
+- **As an assistant to the owner.** It reads proposals, checks their evidence, and prepares a recommendation. It may
+  **object** (an objection only holds an action) but it never **confirms** one. A confirmation is a person's. This
+  follows from the approval level `confirm`, which waits for a person (section 2). Whether a person may delegate
+  `announce`-level answers to an AI agent is **[open]**.
+- **As the author of a summary.** A job that reads a finished project's exhaust and writes a summary. Gardener
+  registers the result as a derived asset flagged `lossy`, with the tool, model version and prompt recorded (journey 6).
+
+Every actor that is not a person speaks to Gardener through the same few interfaces: `prepare`, `release`, `where`, the
+state read for history, and the observation of locations (section 11).
+
+### 1.4 The service blueprint
+
+A **service blueprint** describes a service as journeys, and each journey as steps. For each step it shows what every
+actor does, what Gardener **shows** (what an actor can see: a report, a proposal, an answer) and what Gardener **does**
+out of sight (observing, planning, copying, verifying, recording). The line between the two is the line of visibility.
+It also names what can go wrong, because a blueprint without failure is a brochure.
+
+This blueprint is **high level**. It fixes the order of the lifecycle, who is involved in each step and what the step
+promises. User stories carry the detail: the sequence, the conditions and the edge cases of one step or a short run of
+steps. A story names the steps it implements by their identifiers (`J3.2`); it may add detail but may not change what a
+step means without amending this section first (`CLAUDE.md`, Coherence).
+
+#### The lifecycle at a glance
+
+```
+ J1 meet the lab ──► J2 start a project ──► J3 run a job ◄──────────────┐
+   (observe,            (provision)              │  │                   │
+    attribute)                                   │  └─ J4 pause ──► J5 resume
+                                                 ▼
+                                      J6 finish and archive
+
+ at any time:  J7 make room (reclaim)   J8 protect what cannot be replaced
+               J9 ask about the past    J10 change what the site wants
+```
+
+Who takes part in which journey (● acts or decides, ○ is acted on or observed):
+
+| Actor | J1 | J2 | J3 | J4 | J5 | J6 | J7 | J8 | J9 | J10 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Owner | ● | ● | | ● | | ● | ● | ● | ● | ● |
+| Researcher | ● | ● | ● | ● | ● | ● | | | ● | |
+| Scheduler | | | ● | | ● | ● | | | | |
+| Job | | | ● | | ● | ● | | | | |
+| Machine and operating system | ○ | ○ | ○ | ○ | ○ | ○ | ● | ○ | | ○ |
+| Outside source | | ○ | | | ○ | | | | | |
+| Store and offsite | ○ | ○ | | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| Notifier channel | ● | ● | | ● | | ● | ● | ● | | |
+| AI agent | | | ● | | ● | ● | | | ● | |
+
+In every step table below, a blank "Shows" cell means the step has no visible part, and **Level** is the approval level
+(section 2). Levels marked *policy* are the site's to set. Anything that removes bytes is `confirm` by default, and the
+first run of any action at a site is `confirm` whatever the policy says.
+
+#### J1. Meet the lab
+
+*Serves P2, P1, P4, P6. Changes nothing.* The first thing Gardener does is look. Nothing writes before it can observe
+(section 8), and this journey alone replaces the manual survey.
+
+| Step | Who | Does | Gardener shows | Gardener does | Level |
+|---|---|---|---|---|---|
+| J1.1 | Owner | Describes the site in its own configuration: locations and their roles, kinds in use, policies | Errors in the configuration, in one reading, before anything runs | Reads and validates the configuration; refuses one that names no store | n/a |
+| J1.2 | Machine and operating system | Its timer starts a sweep; each machine answers the probe with its files, free space and filesystem type | | Observes every location read-only; ends each answer with a count and a checksum so a truncated answer is not mistaken for a complete one | automatic |
+| J1.3 | Gardener | | | Matches what it finds to known assets; marks the rest `untracked` and `unattributed`; recognises databases by file header; records physical and logical bytes | automatic |
+| J1.4 | Owner | Reads the first report | Totals by location; the **unattributed** total as the headline; originals with fewer copies than policy; locations near full | Records an event for each observation | n/a |
+| J1.5 | Owner | Confirms, edits or rejects proposed projects | "These 14 folders and 6 job names look like one project: adopt?" with sizes and last activity | Groups bytes into proposed projects; on confirmation, attributes them | confirm |
+| J1.6 | Owner | Says which assets are originals (the one thing it cannot observe) | One question per group, not per file | Records the class | confirm |
+
+*Where it goes wrong.* A machine is asleep: its copies become `stale`, never "gone", and the report says so. An answer
+arrives without its trailer: the observation is discarded as failed. A machine whose remote shell reports success for
+every command, a missing file included, is caught by the same count and checksum.
+
+*Outcome.* Every byte has an owner or is visibly unattributed. The first honest picture of the lab exists.
+
+#### J2. Start a project
+
+*Serves P2, P3, P6.* A project begins: from a proposal found in J1, or declared by a researcher with a template.
+
+| Step | Who | Does | Gardener shows | Gardener does | Level |
+|---|---|---|---|---|---|
+| J2.1 | Researcher | Says a project begins, from a template: what it needs, what it produces, a disposition per kind of output, a workspace and budget | The template, filled from what was observed where possible | Creates the project as `declared` | policy |
+| J2.2 | Gardener | | A dry run: what it would fetch and place, how much space, where, and how long, estimated from measured link speeds; whether the workspace fits the budget | Plans the provisioning as data, without effects | n/a |
+| J2.3 | Owner | Approves the plan | The plan, as one proposal | Binds the approval to the evidence the plan was made on | confirm |
+| J2.4 | Outside source, store | Supply what is missing | Progress and what is verified so far | `fetch` into a store, once, and `verify` by checksum; `place` into the workspace and `verify` again; writes under a temporary name and renames only after verification | policy |
+| J2.5 | Gardener | | "Project ready" with its claims and workspace, or "not yet" with the reason | Creates the claims, marks the project `active`, starts its provenance | automatic |
+
+*Where it goes wrong.* The source is unreachable: the plan says "not yet", names the step, and nothing half-written is
+visible. The workspace has no room: Gardener proposes making room (J7) rather than failing the project. The plan was
+approved against evidence that has changed: the approval is void and the proposal is made again.
+
+*Outcome.* A workspace with its assets verified in place, claims that will expire, and a record of what version of
+everything the project began with.
+
+#### J3. Run a job
+
+*Serves P1, P2, P5.* The job that makes the lab's work: assets meet compute, through Gardener and nothing else.
+
+| Step | Who | Does | Gardener shows | Gardener does | Level |
+|---|---|---|---|---|---|
+| J3.1 | Researcher or AI agent | Submits a job that names its project and its assets by identity, not path | | | n/a |
+| J3.2 | Scheduler | Picks a machine (Gardener has no say); before the main task starts, a preparation step calls `prepare(project, assets, location, until)` | | Creates a claim that always expires | automatic |
+| J3.3 | Gardener | | Paths, or "not yet" with the reason and what would change it | Places whatever is missing from a store, verifies, then answers. Answers `where(asset)` if the scheduler asks which locations already hold a copy | automatic |
+| J3.4 | Job | Runs; reads the assets; writes outputs into the workspace; declares its results files | | Records `uses` with times | automatic |
+| J3.5 | Job or scheduler | The job ends and releases its claims, or dies without releasing | | Registers what the job produced (`produced`); a dead job's claim lapses by expiry | automatic |
+
+*Where it goes wrong.* The job names no project: it is attributed to `unattributed` and told so, never blocked. `prepare`
+cannot be satisfied: the preparation step fails with Gardener's reason, so the job fails early and legibly instead of
+hanging. A job written before Gardener existed makes no call: Gardener may read the scheduler's job list to create and
+release its claims, so that it is still seen. Whether a job may proceed when Gardener itself is unreachable is **[open]**.
+
+*Outcome.* A job never found a half-copied file. Every use is recorded with its version and its time.
+
+#### J4. Pause a project
+
+*Serves P1, P3.* A project is blocked on a person and will be for a while.
+
+| Step | Who | Does | Gardener shows | Gardener does | Level |
+|---|---|---|---|---|---|
+| J4.1 | Researcher, or Gardener | Says "pause", or Gardener proposes after inactivity (the period is policy; idleness proposes, never decides) | "No claim and no read for N days: pause?" with what stays and what is released | Notices a project with no live claims | announce |
+| J4.2 | Owner or researcher | Objects, or lets the delay lapse | | On an objection, holds; on silence after the stated delay, proceeds | announce |
+| J4.3 | Gardener | | The paused project's size, and what is now reclaimable | Releases caching claims; makes sure originals have the copies policy requires and verifies them; sets the state to `paused` | policy |
+
+*Where it goes wrong.* An original has fewer copies than required: the pause still happens, but the report says which
+original is unprotected and proposes the copy (J8). A claim turns out to be live: the pause is refused with the claim
+named.
+
+*Outcome.* A paused project costs only its workspace. Its caches become the first thing reclaim considers (J7).
+
+#### J5. Resume a project
+
+*Serves P3, P5.*
+
+| Step | Who | Does | Gardener shows | Gardener does | Level |
+|---|---|---|---|---|---|
+| J5.1 | Researcher or job | Says "resume", or a job's `prepare` arrives for a paused project | | Treats the `prepare` as the trigger | automatic |
+| J5.2 | Gardener | | What is placed again, and **what changed**: "dataset D has a version 3; this project used version 2; keep 2 or move to 3?" | Places the working set again from a store; verifies; creates claims; never moves a project to a newer version silently | automatic |
+| J5.3 | Researcher | Chooses the version | The effect of each choice | Records the choice | policy |
+
+*Where it goes wrong.* The store no longer holds a copy (it was retired): Gardener says so, says where the asset's source
+is, and proposes `fetch` again. For a project that was archived, resuming is a restore from its bundle and is `confirm`.
+
+*Outcome.* Resuming needs no detective work, and never changes what a result was made from without saying so.
+
+#### J6. Finish and archive a project
+
+*Serves P3, P4, P5, P1.* The most delicate journey: it ends with removal, so it ends last.
+
+| Step | Who | Does | Gardener shows | Gardener does | Level |
+|---|---|---|---|---|---|
+| J6.1 | Researcher | Says the project is finished | | Freezes it: no new claims | confirm |
+| J6.2 | Gardener, owner | Review dispositions | Each kind of output, its size, and the disposition from the template (`keep`, `archive`, `summarise`, `discard`) | Proposes by class | confirm |
+| J6.3 | Gardener | | | Writes the **bundle** to a store, and offsite if policy says: a manifest, the provenance built from events, the declared results as they are; encodes losslessly while copying if policy says; verifies every file by decoding and hashing. **Archiving is complete here** | policy |
+| J6.4 | AI agent or job | Optional: reads the exhaust and writes a summary | | Registers the summary as a derived asset flagged `lossy`, with tool, model version and prompt recorded. A failed summary never undoes J6.3 | policy |
+| J6.5 | Owner | Decides on retiring the working data | "Frees up to X": refetchable inputs first; originals only after the bundle is verified with the copies policy requires; exhaust marked `summarise` only after the summary is verified present | Earmarks each copy; removes it when its window ends, if the evidence still holds, and the earmark can be lifted before then | confirm |
+| J6.6 | Gardener | | What was actually freed | Measures the space freed at the next sweep and records it | automatic |
+| J6.7 | Gardener | | "Archived", with where the bundle is | Sets the state to `archived`; keeps every record | automatic |
+
+*Databases.* A live database cannot be archived by copying it. Gardener takes a snapshot through the engine's own
+backup facility and checks it by integrity check and row counts. A *final* snapshot needs its writer stopped, which
+Gardener **proposes** and never does itself; a person or the scheduler stops it.
+
+*Where it goes wrong.* A file fails verification after being written: the bundle is not complete, nothing is retired, and
+the failure is the report. The bundle cannot be written for lack of room: Gardener proposes making room first (J7).
+The site's removal window ends and the evidence has changed: the removal does not happen and the proposal is made again.
+
+*Outcome.* A person can read the bundle, and verify it with ordinary tools, without Gardener. History is intact whether or
+not the working bytes are.
+
+#### J7. Make room
+
+*Serves P1, P6.* A location is nearly full. This is the journey that, done by hand, ends in a crisis.
+
+| Step | Who | Does | Gardener shows | Gardener does | Level |
+|---|---|---|---|---|---|
+| J7.1 | Machine and operating system | A location crosses its high watermark (seen at a sweep) or a `prepare` cannot fit | | Notices it | automatic |
+| J7.2 | Gardener | | **One ranked batch**: "this location is at 91%; seven proposals free up to 420 GiB, risk low", each item with its evidence | Ranks by policy: copies with another verified copy and no live claim; then exhaust of archived projects; then working data of paused projects once their bundle is verified. Never an original with too few copies, never anything under a live claim | n/a |
+| J7.3 | Owner | Approves all, some or none | The batch, approvable whole or per item | Binds each approval to its evidence | confirm |
+| J7.4 | Gardener | | | Earmarks, waits out the window, re-checks at the moment of removal, removes, reads back, and stops at the low watermark | confirm |
+| J7.5 | Gardener | | What was freed, against what was promised | Measures after each removal; a proposal said "up to" because a snapshot can keep bytes alive | automatic |
+
+*Where it goes wrong.* Nothing safe is left to remove: Gardener says so, and says what would make something safe (a
+bundle to verify, a project to pause or finish, more disk). It never lowers its own bar. A removal frees nothing
+because of a snapshot: it is recorded, and the next batch accounts for it.
+
+*Outcome.* Headroom comes back by decisions that took one reading each.
+
+#### J8. Protect what cannot be replaced
+
+*Serves P4.* Adds copies; removes none.
+
+| Step | Who | Does | Gardener shows | Gardener does | Level |
+|---|---|---|---|---|---|
+| J8.1 | Gardener | | An original with fewer verified copies, or in fewer roles, than policy requires, named in the report | Finds it at a sweep | n/a |
+| J8.2 | Owner | Allows protection, or leaves it to policy | The copy it would make, and where | Plans `protect` | policy |
+| J8.3 | Store and offsite | Receive the copy | | Writes under a temporary name, verifies by reading back, renames; never overwrites | policy |
+| J8.4 | Gardener | | "Protected", or why not (offsite unreachable) | Records the event | automatic |
+
+*Databases.* Protection is a snapshot taken inside the probe with the engine's backup facility, then placed like an
+asset. A database on a network filesystem is refused for placement, as an observed fact. The state file is itself an
+original and is protected here, like any other.
+
+*Outcome.* An original has the copies it should, and the report shows a count of originals that do not.
+
+#### J9. Ask about the past
+
+*Serves P5.* The reason the state outlives the bytes.
+
+| Step | Who | Does | Gardener shows | Gardener does | Level |
+|---|---|---|---|---|---|
+| J9.1 | Researcher, owner or AI agent | Asks | | | n/a |
+| J9.2 | Gardener | | An answer: *where, which version, when, who* | Reads the state and the events; reads nothing from the bytes | n/a |
+| J9.3 | Gardener | | Where it is **only** "last seen at", not "used"; where the bytes are now, or when and by whom they were removed and on what evidence | Labels each fact by the evidence it rests on | n/a |
+
+Questions this answers, as a person or an AI agent would ask them:
+
+- What were the results for project X? (the declared results file, and where it is, archive included)
+- Which version of the base model did the March fine-tune use, and when?
+- Which projects used dataset D version 2?
+- Where did project X's outputs go, and which of them are originals?
+- What is on machine M that belongs to no project?
+- Which originals have fewer copies than policy requires?
+- Who approved the removal of this copy, and on what evidence?
+- What did the last sweep change?
+
+Gardener answers *where, which version, when, who*. It never answers what a result means.
+
+*Where it goes wrong.* A project ran by hand with no claim: the answer says "last seen at", never "used". History is only
+as good as the claims, and the answer says so.
+
+*Outcome.* Both of the owner's questions are one question each.
+
+#### J10. Change what the site wants
+
+*Serves P6, P1.* The lab changes: a machine is added, a policy is tightened, a kind is introduced.
+
+| Step | Who | Does | Gardener shows | Gardener does | Level |
+|---|---|---|---|---|---|
+| J10.1 | Owner | Edits the site's configuration in its own repository | Validation errors in one reading | Validates | n/a |
+| J10.2 | Owner | Asks what would change | A dry run: "with this policy, the next sweep would propose these" | Plans against the new configuration without effects | n/a |
+| J10.3 | Owner | Applies it | | Starts using it from the next sweep; the first run of anything new is `confirm` whatever the policy says | confirm |
+
+*Outcome.* A policy is changed with its effect seen first, and a new machine or kind enters the lab observed before it is
+acted on.
+
+#### When something goes wrong, at any step
+
+| Situation | What Gardener does | Who is told |
+|---|---|---|
+| A machine cannot be reached (asleep, off the network) | Marks its copies `stale`. Concludes nothing is gone or safe from silence | The report, with the machine named |
+| An observation is incomplete or an answer lies | Discards it as failed (a count and a checksum end every answer) | The report |
+| A copy fails verification after being written | Never renames it into place; nothing is retired on the strength of it | The owner, once, with the file |
+| Evidence changes between approval and action | Voids the approval and proposes again | The owner |
+| A job dies without releasing | The claim lapses by expiry | Nobody; recorded |
+| A person does not answer | Nothing happens (except `announce`, after its stated delay) | Nobody |
+| The state file is lost | Rebuilds copies from observation; history from the protected copy of the state file and from archive bundles | The owner |
+| The disk fills mid-copy | The write fails under its temporary name; nothing half-written is visible | The owner, with a proposal to make room |
+| A removal frees less than promised | Records the shortfall and its likely cause | The next batch |
+| The daemon is unreachable to a job | **[open]**: whether the job waits, fails or proceeds | |
+
+#### From the blueprint to stories
+
+- A story is one step, or a short run of steps, of one journey, named by identifier and cut as an outcome.
+- Its PRD takes the step's **Gardener shows**, **Gardener does** and **where it goes wrong** and makes each an
+  acceptance criterion. A failure in this section is as much a requirement as the happy path.
+- Its design may add detail but may not change an actor, a level or a promise. If it must, this section is amended first.
+- The order of stories is set in Ceetrix. The safety dependencies that cannot be reordered are in section 8. J1 alone is
+  a complete, useful product: it replaces the manual survey and changes nothing.
+- A step that no story implements is a gap, and a story that implements no step is out of scope.
 
 ## 2. Concepts
 
@@ -120,6 +566,12 @@ These add no concept; they are defined so that each is used one way.
 - **Budget**: the physical space a project may hold in its workspace. A number, and the site's policy.
 - **Watermark**: a free-space level of a location, high or low. Crossing the high one starts reclaim; reclaim stops at
   the low one. Numbers, and the site's policy.
+- **Actor**: anyone or anything that does something in a journey (section 1.3): a person (**owner**, who decides and
+  confirms; **researcher**, who does the work, and often the same person), a scheduler, a job, a machine and its operating
+  system, an outside source, a notifier channel, an **AI agent**, or Gardener. "AI agent" is always written in full;
+  "agent" alone is never used, and Gardener has none (its helper is the probe).
+- **Journey** and **step**: a journey is one end-to-end path through the lifecycle (J1 to J10, section 1.4); a step is one
+  line of it, named `Jn.m`. Stories are cut from steps. **Service blueprint** is section 1.4 itself.
 - **Reachability**: whether a location can be observed now. "Online" and "offline" mean this and nothing else (a
   sleeping laptop is offline). They are never used for whether data can be used in place or must be staged first, and
   the model uses no temperature words (hot, cold) for that either: the `store` and `cache` roles carry it.
@@ -272,6 +724,8 @@ Nothing in `gardener-core` may assume which of the three it is running under. Th
 
 ## 8. Order of work
 
+The journeys (section 1.4) are what stories are cut from; the order is set below and in Ceetrix.
+
 **The order is set in story creation, in Ceetrix.** This section fixes only what cannot be reordered, because each is a
 safety dependency. The themes and what each needs are in `architecture.md` section 18.
 
@@ -303,7 +757,7 @@ names and paths are deliberately absent, as everywhere in this repository.
 
 ## 10. Open questions
 
-- Agentless observation over the access the daemon's host already has, or a small agent on each location? The first
+- Agentless observation over the access the daemon's host already has, or a small resident helper on each location? The first
   site suggests agentless first.
 - What a person sees and how they answer: which channel, what a proposal must contain to be decidable in one reading.
 - How claims are expressed in a job file so that a job stays readable and portable between sites.
