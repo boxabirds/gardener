@@ -756,7 +756,7 @@ three ways:
 |---|---|
 | Nomad | the daemon as a service job or a system unit; `prepare` as a pre-start task; claims read from the job list |
 | Kubernetes | the same core as an operator; `prepare` as an init container or a volume driver; claims from pod specifications |
-| Standalone | the daemon and the CLI with no scheduler: a person or a script calls `prepare` and `release`. A later, optional layer, `gardener-standalone`, is only a **runner**: it takes a project, assets and a command, calls `prepare`, runs the command on the machine it is started on, and releases (claim expiry covers a runner that dies). It never picks a machine, queues, retries, packs resources or knows what a GPU is; a person chooses the machine, with `where` as advice. That is the line between it and a scheduler. Not part of the first work |
+| Standalone | the daemon and the CLI with no scheduler: a person or a script calls `prepare` and `release`. A later, optional layer, `gardener-standalone`, is only a **runner**: it takes a project, assets and a command, calls `prepare`, runs the command on the machine it is started on, and releases (claim expiry covers a runner that dies). It is not a scheduler: it does not choose the machine (a person does, with `where` as advice) and does nothing for a job beyond the one it runs. Not part of the first work |
 
 Nothing in `gardener-core` may assume which of the three it is running under. That is the test of the boundary.
 
