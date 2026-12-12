@@ -31,6 +31,66 @@ Rules:
 | 12 | See the state of the lab in one look on a dashboard | surfaces | 1 | | P1, P2, P6 | J1.4, J7.2, J9 | 1.3 | the dashboard's pages | 8, 9, 11 | |
 | 13 | Let an AI agent explore and ask about the lab | surfaces | 1 | | P5, P6 | J1.4, J7.2, J9 | 1.3 | the MCP server's tools and resources | 8, 9, 11 | |
 
+## Placeholders
+
+Stories that exist only as shells. Each is fleshed out (PRD, design, this matrix's full row, the coherence gate) when it is
+next in line, and only then. *Ring* is where it is proven; *later* means after the rings the first release uses.
+
+| Story | Outcome | Epic | Ring | Journey steps or reason |
+|---|---|---|---|---|
+| 14 | Bring an existing store into Gardener without moving a file | keep-safe | 2 | adopt (architecture 13) |
+| 15 | Copy an original to the store and know it is verified | keep-safe | 2 | J8.2 to J8.4 |
+| 28 | Prove writes are safe with a synthetic asset on every location | keep-safe | enables 2, 3 | canary (architecture 10.5) |
+| 41 | Check every copy twice, with two independent verifiers | keep-safe | enables 2 | baseline 4 rule 12 |
+| 49 | Copy large files between machines at link speed | keep-safe | 2 | transport (architecture 7.11) |
+| 16 | Remove a synthetic asset safely on a real filesystem | make-room | 3 | J7.4 on synthetic assets |
+| 29 | Refuse to remove anything that fails the safety guard | make-room | 3 | the guard (architecture 5.3) |
+| 42 | Hold an asset so it is never removed | make-room | enables 4 | manual holds as claims; rule 13 |
+| 50 | Prove a model is refetchable from its publisher's checksums | make-room | enables 4 | architecture 7.12; rule 11 |
+| 56 | Quarantine a refetchable copy and bring it back | make-room | 4 | J7.4 |
+| 60 | Approve a reclaim batch in one reading | make-room | 4 | J7.3 |
+| 62 | Free space for real after the quarantine period | make-room | 5 | J7.4 |
+| 64 | Know what a removal really freed | make-room | 4, 5 | J7.5 |
+| 17 | Start a project with its assets in place | provision-and-prepare | later | J2 |
+| 30 | Fetch a model from its publisher once | provision-and-prepare | later | J2.4 |
+| 43 | Have a job's assets ready before it starts | provision-and-prepare | later | J3.2, J3.3 |
+| 51 | See what a job used and produced | provision-and-prepare | later | J3.4, J3.5 |
+| 57 | Ask where an asset already is | provision-and-prepare | later | where (baseline 11) |
+| 18 | Pause a quiet project and keep its originals safe | project-lifecycle | later | J4 |
+| 31 | Resume a paused project and see what changed | project-lifecycle | later | J5 |
+| 19 | Finish a project and stop new claims on it | archive | later | J6.1 |
+| 32 | Review what to keep, archive, summarise or discard | archive | later | J6.2 |
+| 44 | Archive a project to a bundle that outlives Gardener | archive | later | J6.3 |
+| 52 | Retire a finished project's working data | archive | later | J6.5 to J6.7 |
+| 58 | Restore an archived project | archive | later | J5, J6 |
+| 20 | Ask what a project used and produced | history | later | J9 |
+| 33 | Ask which projects used a version of an asset | history | later | J9 |
+| 45 | Ask who approved a removal and on what evidence | history | later | J9 |
+| 53 | See a project's timeline | history | later | J9 |
+| 21 | Recognise the databases on my machines | databases | later | J1.3 |
+| 34 | Protect a database with a verified snapshot | databases | later | J8 |
+| 46 | Refuse a database on a network filesystem | databases | later | J8 |
+| 54 | Archive a database safely, with a proposed writer stop | databases | later | J6 |
+| 22 | Store copies in less space without changing them | transforms-and-summaries | later | J6.3 |
+| 35 | Summarise a finished project's logs | transforms-and-summaries | later | J6.4 |
+| 23 | Track datasets | other-kinds | later | J1.3 |
+| 36 | Track container images | other-kinds | later | J1.3 |
+| 47 | Track lake assets | other-kinds | later | J1.3 |
+| 24 | Propose projects from jobs and claims, not only folders | projects-and-attribution | later | J1.5 |
+| 37 | See each project's space against its budget | projects-and-attribution | later | J2.1 |
+| 25 | See what a policy change would do before applying it | foundations-and-simulator | later | J10.2 |
+| 38 | Switch each action between off, shadow, propose, quarantine and apply | foundations-and-simulator | enables 2 | architecture 13 modes |
+| 26 | Answer a proposal from the dashboard as a person | surfaces | enables 2 | J1.5, J7.3, J8.2; needs person authentication (architecture 10.2) |
+| 39 | Let an AI agent prepare assets and declare results | surfaces | later | J3 |
+| 27 | Let Nomad jobs prepare their assets | integrations | later | J3.2 |
+| 40 | Make claims from Nomad's job list | integrations | enables 4 | claims for rule 13 |
+| 48 | Expose metrics to Prometheus | integrations | later | architecture 10.5 |
+| 55 | Run Gardener under systemd | integrations | later | host extension |
+| 59 | Run Gardener as a Nomad job | integrations | later | host extension; check the scheduler's behaviour first (architecture 9.1) |
+| 61 | Run Gardener on Kubernetes | integrations | later | host extension |
+| 63 | Run a command with its assets ready, with no scheduler | integrations | later | baseline 7, standalone runner |
+| 65 | Receive proposals in chat or email | integrations | later | notifier |
+
 ## Interfaces
 
 Seeded from `architecture.md` section 5. The owner column is filled when the first story that introduces the interface
