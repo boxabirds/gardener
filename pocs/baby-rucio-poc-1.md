@@ -120,7 +120,7 @@ document is a revision of `docs/design/architecture.md`, not this one.
 ## 7. Verdict
 
 **Accepted by the owner on 11 Dec 2026 without Part B: "build small on its concepts". What follows is the reading
-after Part A. What was borrowed is in `docs/design/architecture.md` section 12.**
+after Part A. What was borrowed is in `docs/design/architecture.md` section 3.2.**
 
 Rucio matches the concepts better than anything else examined, and its catalogue, rules and deletion pipeline are the
 parts worth borrowing. It does **not** do what makes Gardener's first site need Gardener, as far as the documentation

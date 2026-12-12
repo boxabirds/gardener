@@ -1,433 +1,854 @@
-# Gardener: architecture proposal
+# Gardener: technical solution architecture
 
-Status: **proposal, for the owner's review. Nothing here is decided until it is agreed.** `baseline.md` fixes the
-product vision, the vocabulary and the boundaries; this page fixes the seams: the abstractions, the crate layout, the
-safety protocol, testing, and the replacement of a site's existing scripts. The baseline wins wherever the two differ.
-Like every page here it names no real machine, address or path.
+Status: **proposal, for the owner's review. Nothing here is decided until it is agreed.** Like every page here it names
+no real machine, address or path.
 
-## 1. The problems
+## 1. Scope and authority
 
-The problems are defined, with examples, in `baseline.md` section 1.2, and the journeys that address them in section 1.4.
-In short:
+This page is the **technical solution architecture**. It fixes, for every story that follows:
 
-- **P1** disk fills with data nobody can safely remove;
-- **P2** no byte has an owner;
-- **P3** projects pause and finish with no ending;
-- **P4** irreplaceable outputs sit on one machine;
-- **P5** history is gone;
-- **P6** a person's attention is the scarcest resource.
+- the technologies and the key algorithms the system is built from;
+- the static components and how they relate, and how they behave over time;
+- the non-functional requirements (performance, security, reliability and the rest) and how the design meets them;
+- the technical policy inside which each story's design is written, so that the designs agree with each other.
 
-Every design choice below is checked against these six. A feature that serves none of them is not in scope.
+It does **not** contain:
 
-## 2. What Gardener is not
+| Not here | Where it is |
+|---|---|
+| Why the product exists, the problems, the actors, the journeys, the vocabulary | `baseline.md` (sections 1 and 2) |
+| What a story delivers, and in what order | Ceetrix. Order is set at story creation; the safety dependencies that cannot be reordered are in `baseline.md` section 8 |
+| A story's detailed design: signatures, schemas, sequences of one step | that story's design, written inside the policy of section 11 |
+| A site's machines, paths, numbers and policies | the site's own configuration, in its own repository |
+| Code | the workspace |
 
-- **Not a controller of machines. A controller of the data on them.** Which machine runs a job, when, with which GPU,
-  stays the scheduler's. "Provisioning a project" means its data workspace and assets, not its compute. The moment
-  Gardener decides where a job runs, it duplicates the scheduler (section 12).
-- **Not an interpreter of results.** It can say where a project's results are, what produced them and when. What
-  "accuracy was 0.83" means is for the person or agent reading the results.
-- **Not a backup system.** It keeps one promise: an original has the copies its policy requires.
+**Authority.** The baseline wins wherever the two differ. A story design that contradicts this page is wrong until this
+page is amended, and the amendment comes first (`CLAUDE.md`, Coherence). Diagrams use Mermaid and are the source of
+truth for the relationships they show.
 
-## 3. Where the baseline stops and this page starts
+## 2. Drivers
 
-- **The baseline fixes** the eleven words, the classes, the actions, approval levels and dispositions, the project
-  lifecycle, the three loops, the actors and the journeys, and what is and is not this repository's concern.
-- **This page fixes** how those are built: the rules that decide the shape (section 4), the layers (5), the traits (11),
-  the crate layout (13), the probe (14), the process model (15), the tests (16), and the replacement of a site's
-  scripts (17).
-- **Neither fixes** the numbers: periods, thresholds, watermarks, budgets and counts are a site's policy
-  (section 20).
+What the baseline and the first site force on the design, and what each forces.
 
-## 4. Rules that decide the shape
+| Driver | Consequence |
+|---|---|
+| Removing bytes is irreversible and the data is expensive to recreate | Safety outranks speed and availability. Every removal is the end of a verified chain and waits for a person by default (rules 3 to 5) |
+| One person looks after the lab | One daemon, one state file, no cluster, no database server, no message bus. Operable with a text editor and a shell |
+| The machines are mixed: Linux servers, arm64 appliances, a sleeping laptop, Macs, a storage appliance with no home folder | No resident software on a machine. Static, per-platform helper binaries. Every observation tolerates a machine being absent |
+| Remote shells can lie (an exit code of zero for a missing file) | No adapter's report of success is evidence. Output is framed and counted; copies are read back |
+| The scheduler is not ours, and may change | Core names no scheduler. Scheduler support is an adapter behind a trait |
+| Gardener must not become a credential vault | It holds no secret. It uses the access of the host it runs on |
+| The repository is public | No site fact anywhere. Example configuration is for an invented network |
+| History is a purpose, not a by-product | The state outlives the bytes and is itself protected as an original |
+| Terabytes cannot be hashed on every sweep | Identity by manifest; hashing at the location; sampled signatures; full hashes only where the chain demands them |
 
-1. **Planning is a pure function; effects are somewhere else.** `plan(world, policy, now) -> Plan` does no I/O and reads
-   no clock. A plan is data: it can be printed (the dry run), stored, compared, approved and replayed.
-2. **Capability by type.** Observing, writing and removing are separate traits. A step is handed only what its action
-   needs. "The observe-only daemon changes nothing" is then checked by the compiler, not promised.
-3. **The safety protocol lives in core, once.** Write to a temporary name, verify, rename, never overwrite; remove only
-   after another copy is read back and matches, re-checked at the moment of removal. Adapters are dumb.
-4. **An adapter's report of success is not evidence.** A copy is true because it was read back and matched; an inventory
-   is complete because it ends in a matching count. The first site has a machine whose `ssh` reports success for
-   every command, a missing file included.
-5. **Approvals bind to evidence.** An approval names the exact copy and the verification it was given on. If the next
-   sweep sees anything different, the approval is void and the proposal is made again.
-6. **The state is separate from storage and outlives it.** (From Rucio's design, `pocs/baby-rucio-poc-1.md`.) Removing
-   bytes never removes the record of them.
-7. **Structured records are lossless forever; only unstructured exhaust may be lossy.** Provenance, manifests, events and
-   declared results are never summarised. The failure to design against is a summary that drops the fact a later "which
-   version did Z use" needs.
-8. **Observation over declaration.** Projects, like copies, are first *proposed from what is seen* (folder layout, job
-   names) and confirmed by a person. A system that needs every project written up first repeats the policy that failed.
+## 3. Technology and build-versus-adopt
 
-## 5. Layers
+### 3.1 Chosen technologies
 
-```
- PEOPLE / AGENTS                                         SCHEDULER (Nomad, Kubernetes, or none)
-   inbox, CLI, API: approve, object, ask history          job list -> claims;  prepare / release / where
-        |                                                       |
- +------v-------------------------------------------------------v--------------------------+
- | PROJECT LAYER   lifecycle state machine, templates, budgets, attribution, dispositions    |
- +-------------------------------------------------------------------------------------------+
- | RECLAIM         a watermark crossing -> ranked proposals ("up to X freed, risk Y")        |
- | PLAN FUNCTION   world + policy + now -> plan        (pure; it never places compute)       |
- | EXECUTOR        re-check, act through capabilities, verify, record; approvals bind        |
- +-------------------------------------------------------------------------------------------+
- | STATE (outlives bytes): assets, versions, copies, projects, claims,                        |
- |   relations (uses, produced, derived-from, requires, snapshot-of), events                 |
- | HISTORY         read model over the state: used, uses, outputs, timeline                 |
- +-------------------------------------------------------------------------------------------+
- | ADAPTERS  Observe | Write | Remove | Snapshot | Transport | Transform | Kind | Source |   |
- |           Bundle | Scheduler (read side) | Notifier | Store | Clock                       |
- +-------------------------------------------------------------------------------------------+
-```
+All are proposals until agreed. Where a choice is a library, only its constraints are fixed here; the choice is made in
+the foundations design and recorded there.
 
-## 6. Project lifecycle
-
-Each transition is a plan step with an approval level. The defaults are proposals, and the first run of any transition at
-a site is `confirm` whatever the policy says (`baseline.md` section 2, approval level).
-
-| Transition | Trigger | What happens | Default approval |
+| Concern | Choice | Why | Alternatives rejected |
 |---|---|---|---|
-| declared to provisioned | a person, a template, or a proposal from observation ("these folders and jobs look like one project: adopt?") | create the workspace, set the budget, place what the template names, create claims | confirm |
-| active to paused | a person, or a proposal after inactivity | release caching claims, protect originals, keep or compact the workspace | announce |
-| paused to active | a person, or a job's `prepare` | place the working set again, verify | automatic |
-| active to finished | a person | no new claims expected | confirm |
-| finished to archived | follows finished | the archive procedure of section 7; then proposals to retire the working data | confirm |
-| archived to active | a person | restore from the bundle, verify | confirm |
+| Language | **Rust**, one workspace | Capability separation checked by the type system; static binaries for the probe; no runtime on the machines | A scripting language: no compile-time capability checking, and a runtime to install on every machine |
+| State | **SQLite**, one file, write-ahead log, one writer | One person can back it up, inspect it and restore it. Transactions give event and state change atomicity. Rucio's design needs a database server; this lab should not carry one | A database server (operating cost); flat files (no transactions) |
+| Content identity | **SHA-256** per file, in a **manifest**; an asset's identity is the hash of its sorted listing of (relative path, size, file hash) | Standard, verifiable with coreutils, no Gardener needed to check a bundle | Weaker checksums (Rucio's adler32 and md5 are for transfer checking, not identity) |
+| Machine access | The host's own **ssh client** and keys; a transient **probe** binary (section 5.4) | Nothing installed, no sudo, no secret held | A resident helper per machine (an upgrade and a trust problem); a remote-execution framework |
+| Bulk transport | **Pluggable** behind `Transport`: direct machine to machine where the two can reach each other, otherwise relayed through the daemon's host; **parallel streams** per large file | A single encrypted pipe can sit far below the link's speed (measured at the first site); parallelism recovers it | A single transfer tool for everything |
+| Database snapshot | The **engine's own online-backup facility**, run inside the probe | A file copy of a live database can be torn | Copying the file; stopping the writer for every snapshot |
+| Lossless encoding | Per-codec `Transform` implementations, verified by decode and hash | Same asset, different bytes | A built-in codec |
+| Configuration | **TOML**, validated against a schema, with a `check-config` command | Human-edited, diffable in the site's repository | A database of settings |
+| Interfaces to the outside | One **HTTP API** (for `prepare`, `release`, `where`, history, the report, proposals, answers). The **CLI**, the **web dashboard** and the **MCP server** are clients of it | One interface, so no surface can do what another cannot, and one place to authenticate | A different interface per kind of client |
+| Web dashboard | A web application **served by the daemon** from assets embedded in its binary, reading the API | No second server to run; works with no outside network (no content from a third party at load) | A separate web service; a hosted dashboard |
+| MCP server | A **Model Context Protocol** server run as a subcommand of the binary (`gardener mcp`), a thin client of the API, over standard input and output, and over HTTP if a site needs it | An AI agent works with Gardener as tools and resources, and the server has no authority of its own | An embedded MCP server in the daemon (a second route to the state); tools that confirm |
+| Diagrams | Mermaid, in the documents | Reviewable in a diff, rendered by the host | Binary diagram files |
 
-## 7. Archiving
+### 3.2 Build versus adopt
 
-Archiving is a **composite** of three of the four transformations (section 10): a lossless **move**, a
-deterministic **index**, and an optional lossy **summary**. The lossy part is added alongside; it only becomes a loss if
-the raw exhaust is then discarded by disposition, and then only after it is verified present.
+The question was settled in the proof of concept (`pocs/baby-rucio-poc-1.md`) and in `baseline.md` section 7. The
+result in one table:
 
-1. **Freeze.** The project is `finished`; no new claims.
-2. **Index** (Gardener, deterministic, lossless): the manifest (SHA-256 per file, encoding), `provenance.jsonl` built from
-   the events (what the project used, at what version, when, where; what it produced), `project.toml`, and the project's
-   declared results files as they are.
-3. **Write the bundle** to the store, and to offsite if policy says; encode losslessly while copying if the policy
-   says (no in-place rewrite); verify every file by decode and hash. **Archiving is complete here.** The bundle is
-   self-describing: it can be understood, and verified with coreutils, without Gardener. The bundle is an asset whose
-   class is the highest class of what it holds.
-4. **Narrative summary** (optional, per template): a **job**, run by the scheduler, reading the exhaust and writing a
-   summary. Gardener requests it, registers the result as a derived asset with provenance (tool, model version, prompt
-   hash) and a `lossy` flag on the edge, and adds it to the bundle's `summary/` folder. A failed or absent summary does
-   not undo or block step 3.
-5. **Propose retiring the working data**, by class and disposition:
-   - refetchable inputs: retire (the store has them);
-   - regenerable and original outputs: only after the bundle is verified with the copies policy requires;
-   - exhaust with disposition `summarise`: only after the summary is registered and verified present;
-   - exhaust with disposition `discard`: confirm.
-
-## 8. Reclaim under pressure
-
-A location has **watermarks** (policy numbers: high and low). A sweep that finds a location above its high watermark
-produces **one ranked batch**: "location X at 91%: 7 proposals free up to 420 GiB, risk low", approvable as a batch or
-per item. The default ranking is policy, not code:
-
-1. a copy with a verified store copy and no live claim;
-2. the exhaust of archived projects;
-3. the working data of paused projects, once their bundle is verified;
-4. never: an original with fewer copies than required, or anything under an active claim.
-
-Two facts keep these numbers honest:
-
-- **Physical against logical bytes.** A location is full in physical bytes; a copy's size is logical. With compression the
-  two differ. Observations record both, and reclaim ranks by physical bytes freed.
-- **Removing can free nothing.** On a location that keeps snapshots, deleting a file frees no space until the snapshot
-  expires. So a proposal says "up to", and the sweep after each `retire` measures what was freed and records it as an
-  event. A number checked afterwards can be trusted.
-
-**Removal is two-stage** (from Rucio's design). `retire` earmarks the copy for removal at T; the bytes are removed at T if
-the evidence still holds, and the mark can be lifted before then. The length of the window depends on whether the removal
-is **recoverable**, not on which action it is: zero when another verified copy exists (the bytes can come back), and
-longer when it is the last copy of something regenerable or the source of a lossy step. The lengths are policy, and an
-earmarked copy frees no space until its window ends.
-
-## 9. History
-
-Answers are *where, which version, when, who*. They are not interpretation.
-
-- `uses <project>`: assets@version with first and last claim time and where they were.
-- `outputs <project>`: produced assets and their locations, archive included, and the project's declared results summary
-  if it has one.
-- `timeline <project>`: transitions and events.
-- `used <asset@version>`: the projects that claimed it, and when.
-
-Limit, stated so no one is misled: **history is only as good as the claims.** Work run by hand with no claim is recorded
-as "last seen at", never "used". For a project to answer "what were the results", it must declare a results file as an
-output.
-
-## 10. Transformation
-
-Four transformations are named: move, copy, lossless compression, lossy compression. None is a new action. The six actions of the
-baseline stay; what changes is what a copy and a disposition can say.
-
-| Named | In Gardener | Safety |
+| Candidate | Overlap | Verdict |
 |---|---|---|
-| **Move** (archiving) | `place` or the bundle write, then `verify`, then `retire`. Archiving also derives an index and an optional summary (section 7) | The gap between copy and removal is where checking and the person live; an atomic move removes it. A "move" may exist as a CLI macro, never as a primitive |
-| **Copy** (to a backup, or to a machine for use) | `place` to a cache; `protect` to a store or offsite | exists |
-| **Lossless compression** | an *encoding* of a copy: same asset, same identity, different bytes. Test: decoding returns the exact original bytes | decode-and-hash before the raw bytes go |
-| **Lossy compression** (summarise) | a *derived asset* made by a job, then `retire` of the source under disposition `summarise`; the edge is flagged `lossy`. Test: decoding does not return the original | never for an original; never automatic by default; the source is earmarked for removal for a recoverability window; provenance is never summarised |
+| **Nomad** | None for most concepts. Partial for location (a machine's host volume) and claim (an allocation holding a volume) | Stays the scheduler. Three seams: its job list becomes claims; `where` advises its volume constraints; its event stream is an input |
+| **Rucio** | Strong on most concepts | **Build small on its concepts.** It delegates transfer, has no dry run or confirm before deletion, uses weaker checksums, and costs more to run than one person's lab should carry |
+| **Kubernetes caches** | `place` only | Need Kubernetes: prior art, not candidates |
 
-Lossless compression has three cases, and only the first two are in scope early:
+Borrowed from Rucio: the state separate from storage; an owner with a budget; a time-limited claim; two-stage removal;
+space pressure and least-recent use as signals; quarantine before deleting what the state does not know; approval at
+the moment of commitment. Not borrowed: delegated transfer, a multi-organisation identity model, grid scale, a fleet of
+daemons coordinating through a database.
 
-- **The host does it** (filesystem compression, block-level dedup): Gardener only observes it, for accounting.
-- **While copying** (the bundle, a backup stream): done when data is moving anyway; verified by decode and hash.
-- **In place**: later, off by default. It competes with the experiment for CPU and I/O, and a crash leaves a rewrite half done.
+## 4. Architectural rules
 
-**Boundary.** Gardener runs only cheap, deterministic, byte-level transforms, at the location, at low priority. A
-transform declares its properties (round-trips exactly or not; deterministic or not; needs a job or not). Summarisation
-needs a model, is not deterministic, and is a **job** run by the scheduler. Gardener proposes it, registers the result
-and retires the source. Otherwise Gardener allocates compute, which is the scheduler's.
+These decide the shape. A story's design relies on them by number (`CLAUDE.md`, Coherence, item 5).
 
-## 11. The abstractions
+- **A1. Planning is a pure function; effects are elsewhere.** The plan function takes the world, the policy and the
+  time, performs no input or output, reads no clock, and returns a plan. A plan is data: it can be printed (the dry
+  run), stored, compared, approved and replayed.
+- **A2. Capability by type.** Observing, writing and removing are separate interfaces. A step is handed only those its
+  action needs. "The observe-only daemon changes nothing" is checked by the compiler.
+- **A3. The safety protocol lives in core, once.** Write to a temporary name, verify, rename, never overwrite. Remove only
+  after another copy is read back and matches, re-checked at the moment of removal. Adapters are thin.
+- **A4. An adapter's report of success is not evidence.** A copy is true because it was read back and matched; an
+  observation is complete because it ends in a matching count and checksum.
+- **A5. Approvals bind to evidence.** An approval names the exact copy and the verification it was given on. If the next
+  sweep sees anything different, the approval is void and the proposal is made again.
+- **A6. The state is separate from storage and outlives it.** Removing bytes never removes the record of them.
+- **A7. Structured records are lossless forever; only unstructured exhaust may be lossy.**
+- **A8. Observation over declaration.** What can be read is read, on a schedule. Projects, like copies, are proposed from
+  what is seen and confirmed by a person.
+- **A9. Every step is idempotent and re-checks at the moment it acts.** A crash leaves a staged name, never a wrong
+  answer. A repeated step changes nothing.
+- **A10. Time is injected; numbers are policy.** No clock is read and no period, threshold or count appears in code.
+- **A11. Core depends on nothing outside itself.** No scheduler, transport, site, HTTP or ssh library in its dependency
+  tree, enforced by a test in CI (section 5.6).
+- **A12. A failed or absent observation is never read as an answer.** An unreachable machine makes its copies `stale`;
+  nothing is concluded to be gone or safe from silence.
 
-Sketch, not a signature. Names are proposals.
+## 5. Static architecture
 
-```rust
-// pure
-fn plan(world: &World, policy: &PolicySet, now: Time) -> Plan;
-fn reclaim(world: &World, policy: &PolicySet, now: Time, location: &LocationId) -> Vec<Proposal>;   // ranked
+### 5.1 Components
 
-// capabilities, one per verb; a step receives only the ones its action needs
-trait Observe   { async fn observe(&self, scope: &Scope) -> Result<Observation>;   // complete, or an error: never partial
-                  async fn capacity(&self) -> Result<Capacity>;                    // physical and logical
-                  async fn hash(&self, p: &Path, how: Hashing) -> Result<ContentHash>; }   // computed AT the location
-trait Write     { async fn stage(&self, p: &Path) -> Result<Staged>;
-                  async fn commit(&self, s: Staged, expect: ContentHash) -> Result<()>; }
-trait Remove    { async fn remove_verified(&self, p: &Path, expect: ContentHash, guard: Guard) -> Result<Removed>; }
+```mermaid
+flowchart LR
+  subgraph Clients
+    PERSON["Person (browser, CLI, notifier)"]
+    AIA["AI agent"]
+    SCHED["Scheduler (and its preparation step)"]
+  end
 
-trait Transport { fn route(&self, from: &LocationId, to: &LocationId) -> Option<Route>;
-                  async fn send(&self, r: &Route, src: &Path, dst: &Staged, p: &mut Progress) -> Result<()>; }
-trait Transform { fn properties(&self) -> Props;                 // reversible, deterministic, needs_job
-                  fn encode(&self, input: Reader, out: Writer) -> Result<EncodingTag>;
-                  fn decode(&self, input: Reader, out: Writer) -> Result<()>; }
-trait Kind      { fn recognise(&self, o: &Observation) -> Vec<Candidate>;
-                  fn identity(&self, files: &Listing) -> ContentId;
-                  fn guard(&self, c: &Copy) -> Guard; }
-trait Source    { async fn open(&self, spec: &SourceSpec) -> Result<Reader>; }
-trait Snapshot  { fn engine(&self) -> Engine;                     // runs AT the location, inside the probe
-                  async fn snapshot(&self, db: &DatabaseRef, into: &Staged) -> Result<SnapshotMeta>;   // the engine's own backup facility
-                  async fn check(&self, snapshot: &Path, against: Option<&DatabaseRef>) -> Result<DbChecks>; }   // integrity, row counts
-trait Bundle    { fn write(&self, project: &Project, w: &dyn Write) -> Result<BundleRef>;   // index + contents
-                  fn verify(&self, b: &BundleRef, o: &dyn Observe) -> Result<Verified>; }
-trait Scheduler { async fn demands(&self) -> Result<Vec<Demand>>; }                // read side only
-trait Notifier  { async fn propose(&self, p: &Proposal) -> Result<()>; async fn answers(&self) -> Result<Vec<Answer>>; }
-trait Store     { /* the state: append-only where the model says so */ }
-trait Clock     { fn now(&self) -> Time; }
+  MCP["MCP server (gardener mcp)"]
+
+  subgraph Daemon["gardener daemon (one process)"]
+    API["API server"]
+    DASH["Web dashboard (static assets)"]
+    CONF["Configuration and policy"]
+    LOOP["Sweep scheduler"]
+    PLAN["Plan function (pure)"]
+    RECL["Reclaim ranker (pure)"]
+    PROJ["Project lifecycle"]
+    EXEC["Executor"]
+    APPR["Approvals"]
+    HIST["History read model"]
+    BUND["Bundle writer and verifier"]
+    METR["Metrics and health"]
+    CORE["Core model and safety protocol"]
+  end
+
+  STATE[("State file (SQLite)")]
+
+  subgraph Adapters
+    OBS["Observe, Write, Remove (local, ssh)"]
+    TRN["Transport"]
+    SRC["Source (publisher, registry)"]
+    KND["Kind"]
+    XFM["Transform"]
+    SNP["Snapshot (engine)"]
+    SAD["Scheduler adapter (read side)"]
+    NOT["Notifier"]
+  end
+
+  subgraph Locations["Machines and stores"]
+    PROBE["Probe (transient)"]
+    BYTES[("Bytes")]
+  end
+
+  PERSON --> API
+  PERSON --> DASH
+  DASH --> API
+  AIA --> MCP
+  MCP --> API
+  SCHED --> API
+  API --> HIST
+  API --> PROJ
+  API --> APPR
+  LOOP --> PLAN
+  PLAN --> CORE
+  RECL --> CORE
+  PROJ --> PLAN
+  PLAN --> EXEC
+  RECL --> APPR
+  APPR --> NOT
+  EXEC --> OBS
+  EXEC --> TRN
+  EXEC --> SNP
+  EXEC --> BUND
+  CORE --> STATE
+  HIST --> STATE
+  SAD --> LOOP
+  SRC --> EXEC
+  KND --> CORE
+  XFM --> EXEC
+  OBS --> PROBE
+  TRN --> PROBE
+  SNP --> PROBE
+  PROBE --> BYTES
+  CONF --> PLAN
+  METR --> STATE
 ```
 
-- **`hash` runs at the location.** Reading terabytes over a link to hash them makes a sweep unusable.
-- **`Guard`** is the memory of "names lie": the path is inside the managed root, is not a link, has no open file, was not
-  written recently, and every file matches its manifest. `Remove` checks it itself, at the location.
-- **`Kind` and `Source` are separate.** A lake asset has a kind and no source.
-- **The scheduler's write side** (`prepare`, `release`, `where`) is the daemon's own API; core cannot name a scheduler.
-- **The six actions** are small state machines built from `stage`, `send`, `verify`, `commit`, `remove_verified`. For
-  every step the executor re-observes what the evidence depends on, stops and re-plans if it changed, acts, reads
-  back, and records events. Steps are idempotent. A crash leaves a staged name, never a wrong answer.
+### 5.2 Components and crates
 
-## 12. Why this is not a reason to use Nomad, Rucio or Kubernetes
+| Component | Responsibility | Owns | Crate (proposed) |
+|---|---|---|---|
+| Core model | The eleven words as types, the states as queries over the model, the safety protocol, the event schema | The model and every invariant on it | `gardener-core` |
+| Plan function | World, policy and time to a plan. Pure | Plan data and its reasons | core |
+| Reclaim ranker | A location above its high watermark to one ranked batch. Pure | The ranking | core |
+| Executor | Runs a plan's steps through capabilities: re-observe, act, read back, record | Step state machines | core |
+| Project lifecycle | The state machine of a project, templates, budgets, attribution proposals, dispositions | Project state and transitions | `gardener-project` |
+| Web dashboard | The state of the system in one look; proposals with evidence; history; answers from a person. Read-mostly | The pages and their data requests, nothing else | `gardener-dashboard` |
+| MCP server | The API as tools and resources for AI agents. No confirm, no remove | The tool and resource definitions and their descriptions | `gardener-mcp` |
+| History read model | Answers *where, which version, when, who* from the state | Query definitions | `gardener-history` |
+| Bundle writer and verifier | The archive format; readable and verifiable without Gardener | The bundle layout | `gardener-bundle` |
+| Configuration | Site configuration schema, validation, `check-config` | The schema | `gardener-config` |
+| State store | The state file: schema, migrations, transactions | The tables | `gardener-store-sqlite` |
+| Probe and its protocol | The framed protocol and the transient helper | The protocol | `gardener-probe-proto`, `gardener-probe` |
+| Locations | A local directory, and any location over ssh through the probe | Observation and writing at a location | `gardener-location-local`, `gardener-location-ssh` |
+| Transports | One per way of moving bytes | Routes and their streams | `gardener-transport-*` |
+| Transforms | One lossless encoder per codec | Encoding properties | `gardener-transform-*` |
+| Kinds | One per asset kind; database snapshot is a kind | Identity, recognition and guard for the kind | `gardener-kind-*` |
+| Database engines | A `Snapshot` per engine, compiled into the probe | Engine-specific backup and checks | `gardener-engine-*` |
+| Sources | A publisher, a container registry, a local folder | Reading from outside | `gardener-source-*` |
+| Scheduler adapters | Read the job list for demands; the preparation-step client | The mapping from a scheduler's jobs to claims | `gardener-sched-*` |
+| Notifiers | Put a proposal in front of a person and take the answer; the first is the daemon's own inbox | Delivery | `gardener-notify-*` |
+| Test kit | The simulated fleet, fault injection, contract suites, generators | Test infrastructure | `gardener-testkit` |
+| Daemon and CLI | Composition only: wires the above from configuration | Nothing else | `gardener` |
 
-Full reasoning: `baseline.md` section 7 and `pocs/baby-rucio-poc-1.md`.
+### 5.3 Capability interfaces
 
-| Candidate | Overlap with Gardener | Verdict |
+Each is a trait in core, implemented in an adapter crate. Signatures are a story's design; the **guarantees** are
+fixed here, and each interface has one owner story in `traceability.md`.
+
+| Interface | Responsibility | Guarantees fixed here |
 |---|---|---|
-| **Nomad** | None for most concepts. Partial for location (node, host volume) and claim (an allocation holding a volume) | Stays the scheduler. Three seams: its job list becomes claims; `where(asset)` advises its volume constraints; its event stream is an input |
-| **Rucio** | Strong on most concepts: replica, rule with lifetime and locks, tombstone then reaper, auditor over dumps, approval | **Build small on its concepts** (provisional, POC 1). It delegates transfer to FTS or Globus, has no confirm step or dry run before deletion, checksums are not SHA-256, no pull from a publisher or registry, and costs more to run than one person's lab should carry |
-| **Kubernetes caches** (KServe's local model cache, Fluid) | `place` only | Need Kubernetes; prior art, not candidates |
+| `Observe` | List, size and describe what a location holds, and its capacity | Returns a complete observation or an error, never a partial one (A4, A12). Hashing happens at the location. Capacity reports physical and logical bytes and the filesystem type |
+| `Write` | Stage a file, then commit it by rename | Writes only under a temporary name; commit checks the expected content hash; never overwrites |
+| `Remove` | Remove a copy | Receives a **guard** and checks it itself, at the location: the path is inside the managed root, is not a link, has no process holding it open, was not written recently, and every file matches its manifest |
+| `Transport` | Choose a route and move bytes between two locations | Reports progress; honours the per-route stream cap; never decides what to move |
+| `Transform` | Encode and decode a stream losslessly | Declares its properties: round-trips exactly, deterministic, needs a job. Decode of encode returns the exact bytes |
+| `Kind` | Recognise candidates, compute identity, supply the guard | Identity is by content. A new kind is a new implementation and nothing else |
+| `Source` | Open a stream from outside | Independent of kind: a lake asset has a kind and no source |
+| `Snapshot` | Take and check a snapshot of a live database | Runs at the location, inside the probe, through the engine's backup facility. Checks by the engine's integrity check and by row counts |
+| `Bundle` | Write and verify a project's archive | The bundle verifies with coreutils alone |
+| `Scheduler` (read side) | List the demands a scheduler's jobs imply | Read only. The write side (`prepare`, `release`, `where`) is the daemon's own API |
+| `Notifier` | Deliver a proposal, return answers | An answer is authenticated as a person's (section 10.2); a missing answer means do nothing |
+| `StateStore` | Persist the state | One writer; event and state change in one transaction; events are never updated or deleted. Named to avoid clashing with the location role `store` |
+| `Clock` | The current time | The only source of time in the system (A10) |
 
-Borrowed from Rucio: the state separate from storage, an owner with a budget, a time-limited claim, two-stage
-removal, space pressure and least-recently-used order as signals, quarantine before deleting what the state does not know,
-approval at the moment of commitment. Not borrowed: delegated transfer, a multi-organisation identity model, grid scale,
-a fleet of daemons coordinating through a database.
+### 5.4 The probe
 
-## 13. Workspace
+The probe is a transient helper, not a resident one. The daemon pipes the `gardener-probe` binary to a location over the host's
+access, runs it from a temporary folder, reads framed output, and leaves nothing running.
 
-| Crate | Contents | Depends on |
-|---|---|---|
-| `gardener-core` | the data, the world, the plan function, reclaim, the executor, the traits, an in-memory `Store` and `Clock` | nothing outside |
-| `gardener-project` | the lifecycle state machine, templates, budgets, attribution, dispositions | core |
-| `gardener-history` | the read model and its queries | core |
-| `gardener-bundle` | the archive format and its verifier, readable without Gardener | core |
-| `gardener-config` | site configuration schema, validation, `check-config` | core |
-| `gardener-store-sqlite` | the state file | core |
-| `gardener-probe-proto`, `gardener-probe` | the framed protocol and the transient helper (section 14) | proto |
-| `gardener-location-local`, `gardener-location-ssh` | a local directory, and any location over ssh via the probe | core, proto |
-| `gardener-transport-*` | one per way of moving bytes | core |
-| `gardener-transform-*` | lossless encoders, one per codec | core |
-| `gardener-kind-model`, later `-dataset`, `-image`, `-lake` | one per kind | core |
-| `gardener-kind-database` | the `database-snapshot` kind and the database concept's rules | core |
-| `gardener-engine-sqlite` | the `Snapshot` implementation for SQLite, compiled into the probe | core, proto |
-| `gardener-source-*` | a publisher, a container registry, a local folder | core |
-| `gardener-sched-nomad` | reads the job list for demands; the prestart client | core |
-| `gardener-notify-*` | the first is the daemon's own inbox | core |
-| `gardener-testkit` | the simulated fleet, fault injection, contract suites, generators (section 16) | core |
-| `gardener` | daemon, CLI, HTTP API: composition only | everything above |
+- A **static binary per platform** does not depend on what is installed.
+- **Framing.** Output ends in a trailer holding a count and a checksum. Without a matching trailer the observation is an
+  error and the copies are `stale`. Exit status is never consulted.
+- **Protocol versioned.** The daemon refuses a probe whose protocol version differs from its own.
+- **Capability by flag.** It is read-only unless started with the write flag, which the ssh adapter passes only to a step
+  holding `Write` or `Remove`.
+- **Structured arguments, never shell strings.** A file name is data; it never passes through a shell.
+- **What it does at the location.** Sampled signatures, full hashes, free space (physical and logical), the open-file
+  check, recognition of a database by its file header, whether a process has it open for writing, the filesystem's type,
+  and, for a database, the engine's snapshot and checks.
+- **No fallback is built speculatively.** A location that cannot run a binary could use a fixed set of read-only
+  commands with the same framing; this is built only if a real location needs it.
+- **Integrity.** The binary is released as a build artifact and its hash is pinned in the site's configuration; the daemon
+  checks the hash before each use (section 10.2).
+- A read-back after a write can be answered by the page cache. `verify` after a write bypasses or drops the cache where
+  the platform allows, and the sweep re-verifies on a schedule.
 
-A CI test fails if `gardener-core`'s dependency tree contains an adapter, a scheduler client, an HTTP client or an ssh
-library.
+### 5.5 Client surfaces
 
-## 14. Observing and moving without an agent
+- **One interface.** The HTTP API is the only way anything reads or changes Gardener. The CLI, the dashboard and the MCP
+  server are clients. A capability added to the API is, in the same story, offered or deliberately withheld on each
+  surface.
+- **Authority is by client identity, not by surface.** An AI agent through the MCP server has the authority of an AI agent,
+  whatever it connects through. An answer to a `confirm` is accepted only from an identity that is a person's.
+- **The MCP server offers** read tools and resources (the report, projects, proposals, assets, copies, locations, history
+  queries, events), `prepare`, `release`, `where`, declaring results, and objecting to or holding an action. It offers no
+  tool that confirms, removes, or writes configuration.
+- **Results are bounded and labelled.** Every tool result is paginated, states the evidence it rests on, and, for a refusal
+  or "not yet", says what would change it. Tool descriptions are part of the interface and are versioned with it.
+- **The dashboard** reads through the API with pagination, never triggers a sweep by being opened, and never blocks the
+  writer. Its pages are the headline, locations, projects, proposals, earmarked copies, history and events, and sweep
+  health. Which are in the first release is a story's decision.
+- **Parity.** What a person can see on the dashboard, an AI agent can read through the MCP server, except confirming.
+  Both are tested (section 12).
 
-No resident agent, but a transient helper. The daemon pipes the `gardener-probe` binary to a location over the access
-the daemon's host already has, runs it from a temporary folder, reads framed output, and leaves nothing running.
+### 5.6 Dependency rule
 
-- A static helper per platform does not depend on what is installed; the locations differ (Linux servers, arm64
-  appliances, a Mac, a storage appliance with no home folder).
-- Sampled signatures, full hashes, free space (physical and logical) and the open-file check are cheap where the bytes
-  are.
-- The probe also recognises a database by its file header, observes whether a process has it open for writing, reports
-  the filesystem's type (a network filesystem is a fact the admission rule needs), and, for a database, carries the
-  engine (SQLite's own library) so that a snapshot is taken at the location by the engine's backup facility.
-- **Framing defeats lost exit codes and truncated output.** The output ends in a trailer with a count and a checksum;
-  without a matching trailer the observation is an error and the copies are `stale`. Exit status is never consulted.
-- Read-only unless started with the write flag, which the ssh adapter passes only to a step holding `Write` or `Remove`.
-- Nothing installed, no sudo. A location that cannot run a binary falls back to a fixed set of read-only commands, with
-  the same framing rule; build that only if a real location needs it.
-- Reading back a file just written can be answered by the page cache; `verify` after a write bypasses or drops the
-  cache where the platform allows, and the sweep re-verifies on a schedule.
+`gardener-core` depends on nothing outside itself. A test in CI fails if its dependency tree contains an adapter, a
+scheduler client, an HTTP client or an ssh library. The daemon crate is composition only. An adapter depends on core and
+on one outside system, and on no other adapter.
 
-Cost: probes for each platform must be built in CI, and the daemon's host may have no toolchain. They are released as
-artifacts and checked by hash before each use.
+## 6. Data architecture
 
-## 15. Process model
+### 6.1 The state
 
-- **One daemon** per site, one state file, one writer. The CLI is a client except for commands that need no daemon
+One SQLite file on the machine that runs the daemon. The tables are the baseline's: `asset`, `location`, `copy`, `claim`,
+`relation`, `event`, `action`, `project`, `database`.
+
+```mermaid
+erDiagram
+  PROJECT ||--o{ CLAIM : holds
+  PROJECT ||--o{ RELATION : "uses or produced"
+  PROJECT ||--o| LOCATION : "workspace in"
+  PROJECT ||--o{ DATABASE : owns
+  ASSET ||--o{ COPY : "has"
+  LOCATION ||--o{ COPY : "holds"
+  ASSET ||--o{ RELATION : "from or to"
+  ASSET ||--o{ CLAIM : "named by"
+  LOCATION ||--o{ CLAIM : "at"
+  DATABASE ||--o{ ASSET : "snapshot-of"
+  ACTION ||--o{ EVENT : "records"
+  COPY ||--o{ EVENT : "about"
+  PROJECT ||--o{ EVENT : "about"
+```
+
+- **`copy` is rebuilt from observation.** Nobody types into it.
+- **`event` is append-only.** It is enforced by the store's interface and by a database trigger, so a defect in a client
+  cannot rewrite history.
+- **One transaction per state change and its event.** A state change without its event cannot be committed.
+- **Observations that change nothing record one summary event, not one per file.** This keeps the event table's growth
+  tied to what changes, not to how often the lab is looked at.
+- **Schema migrations are forward-only and versioned.** The daemon refuses a state file newer than itself.
+- **The state file is a database, and an original.** It is protected by the same `Snapshot` mechanism as any database,
+  placed in a store and offsite, and each project's provenance is also written into its bundle.
+- **Single writer.** One daemon, write-ahead logging, readers (the CLI and the API's read paths) do not block the writer.
+- **Per-location leases.** A step that writes to a location takes a lease row with an expiry, so one writer per location
+  holds across a daemon crash.
+
+### 6.2 Content identity
+
+- **Asset identity.** For a file, SHA-256. For an asset of several files, SHA-256 of the sorted listing of (relative path,
+  size, file hash). A manifest written when the asset enters a store records it.
+- **Recognising a copy elsewhere.** Size, plus a sampled signature (hash of blocks at chosen offsets), at the location.
+  A sampled match is a candidate, never proof.
+- **Full hashes are taken only** when an asset is adopted, before any removal, and on the scheduled re-verify. Hashing runs
+  at the location.
+- **A changed asset is a new version**, never an overwrite. A name is a hint.
+
+### 6.3 Bundle format
+
+A project's bundle is written to a store and is self-describing:
+
+- a manifest of every file with its SHA-256 and encoding, in the format `sha256sum -c` reads;
+- the project's provenance (what it used, at what version, when, where; what it produced), built from events;
+- the project's description and its declared results files, unmodified;
+- optionally a `summary/` folder.
+
+It is versioned, readable with ordinary tools, and verified without Gardener. Its class is the highest class of what it
+holds.
+
+## 7. Key algorithms
+
+Descriptions of what each does and what it relies on. Detailed forms belong to the story that builds it.
+
+### 7.1 Planning
+
+The plan function derives the states of the baseline (tracked, untracked, claimed, idle, unprotected, stale, earmarked,
+unattributed) as queries over the world, evaluates policy against copies and claims, and emits **steps, each with a
+reason**. It is deterministic and idempotent: planning twice gives one plan; an unobserved location yields no
+conclusion. Steps are ordered by their dependencies (a `retire` is after the `verify` it depends on). Properties are
+checked by generated worlds (section 12).
+
+### 7.2 Complete observation
+
+A location is observed by running the probe, which streams records and ends with a trailer (count, checksum). The daemon
+compares both. A mismatch, a missing trailer, a protocol mismatch or a timeout fails the observation as a whole; the
+location's copies become `stale` and nothing is concluded.
+
+### 7.3 Recognition and attribution
+
+- **Recognition.** Each `Kind` proposes candidates from an observation; identity is confirmed by manifest, or by size and
+  sampled signature, with full verification before any removal.
+- **Attribution.** Observed bytes, claims and job names are grouped into **proposed projects** by shared path prefix,
+  the jobs and claims that name them, and the time they were last active, scored for confidence. The grouping heuristic
+  is a story's design; the constraints here are that a proposal states its evidence, one decision confirms it, and a wrong
+  guess is undone by a single action. Bytes that fit no confirmed project belong to `unattributed`.
+
+### 7.4 Safe write
+
+Stage under a temporary name; send; read back at the destination and compare to the expected hash; commit by rename;
+record. A crash leaves a staged name that the next sweep reports and a later step removes. Nothing is visible under its
+real name until it is verified.
+
+### 7.5 Safe removal and the earmark window
+
+Removal is two-stage. `retire` **earmarks** a copy, with the evidence it relied on, and the bytes are removed only when
+the window ends **and** the evidence still holds, re-checked at that moment, with another verified copy read back. The
+window depends on recoverability: none when another verified copy exists; longer when it is the last copy of
+something regenerable or the source of a lossy step. Lengths are policy. An earmark can be lifted before the window
+ends. Removal ends with a read-back that the bytes are gone and a measurement of the space freed.
+
+### 7.6 Approval binding
+
+An approval is bound to a **digest of the evidence**: the copy, the verification events and the plan step it was given
+on. At the moment of action the executor recomputes the digest from the current state. If it differs, the approval is
+void and the proposal is made again. An approval has an approval level (`automatic`, `announce`, `confirm`) fixed by
+policy, with `confirm` forced for the first run of an action at a site and for any removal by default.
+
+### 7.7 Reclaim ranking
+
+A sweep that finds a location above its high watermark builds one batch, ranked by policy. The default order: copies with
+another verified copy and no live claim; then the exhaust of archived projects; then the working data of paused projects
+once their bundle is verified. Never an original with too few copies, never anything under a live claim. Ranking is by
+**physical** bytes freed. A proposal states "up to" because a location that keeps snapshots may free nothing; the sweep
+after each removal measures what was freed and records it. Reclaim stops at the low watermark.
+
+### 7.8 Archive pipeline
+
+A finished project is frozen; its index (manifest, provenance, results) is built deterministically; the bundle is
+written under the safe-write protocol to a store and, if policy says, offsite, encoded losslessly while copying if policy
+says, and verified by decode and hash. **Archiving is complete here.** An optional summary is a **job** run by the
+scheduler: Gardener requests it, registers the result as a derived asset flagged `lossy`, records the tool, model version
+and prompt, and never lets its absence undo the bundle. Retirement of the working data is then proposed by class and
+disposition, as the baseline defines.
+
+### 7.9 Database snapshot
+
+At the location, inside the probe, the engine's online-backup facility copies a consistent state into a staged name. The
+checks are the engine's integrity check, row counts taken in the same consistent view as the snapshot, and the content
+hash after the snapshot is read back at its destination. A location whose filesystem type is a network filesystem is
+refused for a database as an **admission rule over an observed fact**, so it holds even if the configuration is wrong.
+A *final* snapshot needs the writer stopped: Gardener proposes it with the evidence (what holds the file open), and a
+person or the scheduler does it. A live database is never moved and its files are never copied directly.
+
+### 7.10 Claims and `prepare`
+
+A claim names an asset, a location and a project, and expires. `prepare` has a **fast path**: if every asset is verified
+at the location and was observed recently enough (policy), the answer is paths with no input or output. Otherwise it
+starts `place` and answers "not yet" with the reason, the progress and an estimate from measured link speeds. A job that
+dies without releasing is covered by expiry. An estimate that is wrong is a defect, not a nuisance.
+
+### 7.11 Transfer scheduling
+
+One writer per location; a cap on parallel streams per route; a cap on bytes removed per run; large files use parallel
+streams. Routes prefer a direct path between two locations when both can reach each other, and relay through the daemon's
+host otherwise. The caps are policy.
+
+## 8. Runtime views
+
+### 8.1 A sweep
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant T as Timer (operating system)
+  participant D as Daemon
+  participant P as Probe at location
+  participant S as State file
+  participant N as Notifier
+  T->>D: start sweep
+  loop each location
+    D->>P: run probe (read-only), over the host's access
+    P-->>D: framed records and trailer
+    alt trailer matches
+      D->>S: record observation, copies, one summary event
+    else mismatch, timeout or no trailer
+      D->>S: mark copies stale, record failure
+    end
+  end
+  D->>D: plan(world, policy, now) and reclaim
+  D->>S: record plan and proposals
+  D->>N: propose (batched)
+  N-->>D: answers, if any
+  D->>D: run steps the policy allows automatically
+```
+
+### 8.2 `prepare`
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant J as Job preparation step
+  participant A as API server
+  participant S as State file
+  participant E as Executor
+  participant R as Source or store
+  participant L as Location
+  J->>A: prepare(project, assets, location, until)
+  A->>S: create claim (expires)
+  alt every asset verified here and recently observed
+    A-->>J: paths (no input or output)
+  else something is missing
+    A-->>J: not yet, with reason, progress and estimate
+    A->>E: place missing assets
+    E->>R: read
+    E->>L: stage, send, read back, commit by rename
+    E->>S: record copy and events
+    J->>A: prepare again
+    A-->>J: paths
+  end
+  J->>A: release(claim) on job end
+  A->>S: end claim, record use
+```
+
+### 8.3 Safe write at a location
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant E as Executor
+  participant W as Write capability
+  participant P as Probe at destination
+  participant S as State file
+  E->>S: re-check preconditions
+  E->>W: stage(path)
+  W->>P: create temporary name
+  E->>P: send bytes (parallel streams for large files)
+  E->>P: read back and hash at the destination
+  P-->>E: hash and count
+  alt hash equals expected
+    E->>W: commit (rename)
+    E->>S: record copy and event
+  else mismatch
+    E->>W: discard temporary name
+    E->>S: record failure, propose retry
+  end
+```
+
+### 8.4 Archive and retire
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant R as Researcher
+  participant D as Daemon
+  participant B as Bundle writer
+  participant ST as Store and offsite
+  participant O as Owner
+  participant E as Executor
+  R->>D: project finished
+  D->>D: freeze, no new claims
+  D->>B: build index (manifest, provenance, results)
+  B->>ST: write bundle under the safe-write protocol
+  B->>ST: verify every file by decode and hash
+  ST-->>D: verified
+  opt summary requested
+    D->>D: request summary job from the scheduler
+    D->>D: register derived asset, lossy edge, tool and model recorded
+  end
+  D->>O: propose retiring working data (up to X freed)
+  O-->>D: confirm, bound to evidence
+  D->>E: earmark copies
+  Note over E: window ends, evidence re-checked
+  E->>E: remove, read back, measure space freed
+  E->>D: record events, project archived
+```
+
+### 8.5 Reclaim batch
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant D as Daemon
+  participant S as State file
+  participant N as Notifier
+  participant O as Owner
+  participant E as Executor
+  D->>S: read copies, claims, capacity
+  D->>D: location above high watermark
+  D->>D: rank candidates, physical bytes freed
+  D->>N: one batch, up to X freed, risk, evidence per item
+  N->>O: deliver
+  O-->>N: approve all, some or none
+  N-->>D: answers
+  D->>D: bind each approval to its evidence digest
+  loop each approved item
+    E->>E: re-check evidence at this moment
+    alt evidence unchanged
+      E->>E: earmark, then remove when the window ends
+    else changed
+      E->>D: approval void, propose again
+    end
+  end
+  D->>S: record freed space measured at the next sweep
+```
+
+### 8.6 Database protect
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant D as Daemon
+  participant P as Probe at the database's location
+  participant X as Database engine
+  participant ST as Store
+  D->>D: admission rule, filesystem type is not a network filesystem
+  D->>P: snapshot(database)
+  P->>X: online backup into a staged name
+  X-->>P: consistent snapshot
+  P->>X: integrity check and row counts
+  P-->>D: snapshot meta, hash, checks
+  D->>ST: place snapshot (safe write)
+  D->>ST: read back, hash, integrity check, row counts
+  ST-->>D: verified
+  D->>D: record asset of kind database snapshot, snapshot-of the database
+```
+
+### 8.7 A history question
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant Q as Researcher, owner or AI agent
+  participant A as API server
+  participant H as History read model
+  participant S as State file
+  Q->>A: uses project, outputs project, used asset, timeline
+  A->>H: query
+  H->>S: read claims, relations, events
+  S-->>H: rows
+  H-->>A: where, which version, when, who (each labelled used or last seen at)
+  A-->>Q: answer
+```
+
+## 9. Deployment and process model
+
+```mermaid
+flowchart TB
+  subgraph Controller["Controller machine"]
+    DAEMON["gardener daemon (service unit)"]
+    STATEF[("State file")]
+    CLI["gardener CLI"]
+    MCPS["gardener mcp"]
+    DAEMON --- STATEF
+    CLI --> DAEMON
+    MCPS --> DAEMON
+  end
+  subgraph Fleet["Machines"]
+    M1["Machine with probe on demand"]
+    M2["Machine with probe on demand"]
+  end
+  subgraph Storage["Stores"]
+    STORE[("Store")]
+    OFFSITE[("Offsite")]
+  end
+  BROWSER["Browser (dashboard)"]
+  AIC["AI agent (MCP client)"]
+  SCHEDSVC["Scheduler (separate)"]
+  BROWSER --> DAEMON
+  AIC --> MCPS
+  NOTIF["Notifier channel"]
+  PUB["Outside sources"]
+  DAEMON -- "ssh, host's access" --> M1
+  DAEMON -- "ssh, host's access" --> M2
+  DAEMON --> STORE
+  DAEMON --> OFFSITE
+  DAEMON --> NOTIF
+  DAEMON --> PUB
+  SCHEDSVC -- "prepare, release, where" --> DAEMON
+  M1 -. "bulk bytes, direct" .-> STORE
+```
+
+- **One daemon per site, one state file, one writer.** The CLI is a client except for commands that need no daemon
   (`check-config`, `plan` against a state file, `sim`).
-- **The daemon runs outside the scheduler.** The scheduler will depend on Gardener to prepare assets; a Gardener that is a
-  scheduler job needs the scheduler to start it. It runs as a service unit on the controller. A scheduler's job also
-  cannot see the controller's login keys, and Gardener uses the host's access and holds no secrets.
-- **`prepare` has a fast path.** If every asset is verified at the location and was observed recently enough (policy), the
-  answer is paths with no I/O. Otherwise `place` starts and `prepare` answers "not yet", with the reason, the progress
-  and an estimate from measured link speeds. If this is slower than fetching by hand, Gardener records a fiction.
-- **Concurrency is data:** one writer per location, a cap on parallel streams per route, a cap on bytes removed per run.
-- **Events are the interface:** the notifier, the report, the metrics and the history are views over the events.
-- **The state file is an original.** It is protected like one.
+- **The daemon runs outside the scheduler.** The scheduler will depend on Gardener to prepare assets, so a Gardener that
+  is a scheduler job needs the scheduler to start it, which is circular. A scheduler's job also cannot see the
+  controller's login keys, and Gardener holds no secrets. It runs as a service unit on the controller.
+- **The probe is transient.** Nothing resident on a machine, nothing installed, no sudo.
+- **Hosting.** The core fits three hosts (`baseline.md` section 7): a scheduler's service job or a system unit, an
+  operator on Kubernetes, or standalone. Nothing in core assumes which.
+- **Crash recovery.** On start the daemon reads the state, releases expired leases, reports staged names it finds, and
+  re-plans. Steps are idempotent (A9), so nothing is "resumed": the plan is made again from the evidence.
 
-## 16. How it is tested
+## 10. Non-functional requirements
 
-The goal is that no safety property depends on someone remembering it. Cheapest layer first.
+Numbers are not invented here. Each budget names an owner and is filled by the site's policy or by measurement at the
+first site (section 14).
+
+### 10.1 Safety and integrity
+
+| Requirement | How the design meets it | Verified by |
+|---|---|---|
+| No byte is removed without another verified copy read back | A3, A5, 7.5 | layer 1, 2 properties |
+| A torn or partial copy is never visible | 7.4 | layer 2, 3 |
+| An original never has fewer copies than policy requires without the report saying so | 7.1 | layer 1, 5 |
+| A lost or lying machine cannot cause a removal | A4, A12, 7.2 | layer 2 |
+| A database is never copied as files | 7.9 | layer 2, 3, 5 |
+| History survives the bytes and the state file | A6, 6.1 | layer 5 |
+
+### 10.2 Security
+
+**Assets worth protecting:** the bytes (some are expensive or licensed), the integrity of the removal chain, the state (it
+names every project and path), and the authority of Gardener itself, the `Remove` capability being the dangerous one.
+
+| Threat | Mitigation |
+|---|---|
+| Gardener becomes a credential store | It holds no secret (rule in `baseline.md` section 4). It uses the access of the host it runs on. Configuration holds public verifiers (host keys, probe hashes), never secrets |
+| A tampered or substituted probe | The probe binary's hash is pinned in the site's configuration and checked before each use. The release process and who signs it is **[open]** |
+| A machine lies or is replaced | Host keys pinned; observation framed and counted; copies read back (A4) |
+| A name lies (a link, a path escaping the managed root, a folder that looks finished and is live) | The guard, checked at the location at the moment of removal |
+| A file name used to inject commands | Structured arguments only; no file name passes through a shell |
+| A client calls `release` for another project's claim, or `prepare` for a huge set | Clients are authenticated; a claim names its project; per-client limits are policy |
+| An AI agent or a script confirms a removal | `confirm` waits for a person: answers are authenticated as a person's, and an AI agent can object but never confirm. The MCP server has no tool that confirms or removes, so even a misled AI agent cannot cause a removal |
+| Instructions hidden in data an AI agent reads (a file name, a project description, summary text) | What Gardener returns is data, labelled as such. The MCP server offers no authority that data could be turned against: a misled agent can at most prepare, release, object or declare results for its own project. Per-client limits are policy |
+| The dashboard attacked from a web page (forged requests, injected script) | Served by the daemon on the controller only, or on an interface the site configures; every state-changing request is authenticated and protected against forgery; content is escaped; the dashboard loads nothing from a third party; a confirmation needs a fresh authentication as a person |
+| An approval replayed against changed evidence | Approvals bind to an evidence digest (A5) |
+| The state file tampered with | Events are append-only, enforced by a trigger and the store's interface. The file is protected as an original and its permissions are the owner's only |
+| Sensitive data in bundles | Bundles hold project data. Encryption at rest is **[open]**: a policy per store |
+| Supply chain | Dependencies are minimal, pinned by a lockfile, audited in CI, and licence-checked for compatibility with Apache 2.0 |
+| The public repository leaks a site | No site name, address, path, account or token anywhere; examples use an invented network |
+
+**Client authentication.** A browser session, the MCP server and the CLI are clients like the rest. Local clients use the operating system's own identity (a local socket owned by the daemon's
+user). Remote clients, such as a scheduler's preparation step, authenticate with a public-key scheme whose verifiers
+are in configuration. The mechanism is **[open]**. The constraint is fixed: no shared secret in configuration or state.
+
+**Who is a person.** The channel that answers a `confirm` is authenticated as a person's. How is **[open]**. The
+constraint is fixed: an answer that cannot be tied to a person is treated as no answer.
+
+### 10.3 Performance
+
+Performance requirements are about **not slowing the lab down** and **not being slower than doing it by hand**.
+
+| Concern | Requirement | Design |
+|---|---|---|
+| Sweep cost | Proportional to what changed, not to what exists | Change detection by size and modification time; manifests; sampled signatures; hashing at the location; full hashes only where the chain needs them (6.2) |
+| Observation of a large location | Bounded memory; streamed | The probe streams records; the daemon consumes them as they arrive |
+| `prepare` latency | When assets are in place, answers with no input or output. Its budget is a number set from the first site's measurement of fetching by hand | Fast path (7.10), checked by a test (section 12) |
+| Transfers | Use the link, not one encrypted stream | Parallel streams per large file; direct routes where possible; per-route caps (7.11) |
+| Competition with experiments | Gardener never degrades a running job | One writer per location, caps on streams and on removals per run, low priority for byte-level work, no in-place rewrite by default |
+| State size | Grows with change, not with sweeps | One summary event per observation that changes nothing (6.1). Growth is to be measured at the first site |
+| Reclaim | Seconds to rank, from the state alone | Ranking is over the state and needs no input or output |
+| Dashboard and MCP reads | Do not slow a sweep or a job's `prepare` | Read paths use the state's readers and never the writer; results are paginated and bounded |
+
+**Design envelope.** One site: a handful to tens of locations; no multi-site. The number of files per location and of
+assets per site is to be measured from the first site's observation before sizing; it is not assumed here.
+
+### 10.4 Reliability and availability
+
+- **The daemon is not on the data path of a running job.** If it is down, jobs already running are unaffected and nothing
+  is changed. Whether a job whose `prepare` cannot reach the daemon waits, fails or proceeds is **[open]**.
+- **Crash consistency.** One transaction per state change and event; staged names; idempotent steps (A9).
+- **Absence is normal.** A sleeping machine makes its copies `stale`; it is not an error (A12).
+- **Restore.** Losing the state file costs the next sweep nothing it cannot rebuild from observation, and costs history;
+  so the state file is protected as an original, and each bundle carries its project's provenance.
+
+### 10.5 Observability and operability
+
+- **Events are the interface.** The notifier, the report, the metrics and the history are views over events.
+- **Metrics:** the unattributed total, unprotected originals, location fill against watermarks, proposals pending,
+  space freed against promised, verification failures, sweep duration and last success, canary result.
+- **Diagnostic output** is structured and carries no secret. It is not the events.
+- **Health.** A canary: a small synthetic asset in a scratch area of each location, taken through the whole chain on
+  every sweep; if it fails, nothing else runs.
+- **Dry run everywhere.** `plan` against a state file, `check-config`, and a simulator, so a person sees an effect before it
+  happens.
+- **Modes.** Each action has a mode: `off`, `shadow`, `propose`, `apply` (section 13).
+
+### 10.6 Portability and evolution
+
+- **Platforms.** The daemon runs on one Linux or macOS controller. The probe is built per platform the first site needs
+  (Linux servers, arm64 appliances, macOS); the list is a fact about the site (section 14).
+- **Compatibility.** The state schema, the bundle format, the probe protocol and the configuration schema are each
+  versioned. A bundle written today must be readable and verifiable with ordinary tools for as long as it is kept.
+  The API grows by addition.
+- **Dependencies.** Minimal; an outside system is reached through one adapter, so replacing it touches one crate.
+
+## 11. Technical policy for story designs
+
+Every story's design is written inside these rules, so that independently written designs agree. A design that must
+break one amends this page first.
+
+1. **Name the components.** A design states which components of section 5.2 it changes, and which interfaces of 5.3 it
+   introduces or changes. Each interface has one owner story (`traceability.md`).
+2. **One crate per outside system.** A new adapter is a new crate behind an existing trait. Core imports no adapter (A11).
+3. **Effects through capabilities only** (A2). A step is handed the capabilities its action needs and nothing wider.
+4. **Observations are complete or errors** (A4, A12). No interface returns partial data as if it were whole.
+5. **Every state change records an event in the same transaction** (6.1). A design lists the events it adds.
+6. **Idempotent, re-checking steps** (A9). A design states what a repeated or interrupted step does.
+7. **No numbers in code** (A10). A design lists the policy keys it needs and their owners; the numbers are in
+   section 14 or the site's configuration.
+8. **No clock, no network and no filesystem in the plan function or the ranker** (A1).
+9. **No secret and no site fact** in code, tests, examples or messages.
+10. **Errors are typed and reach the person with a reason.** "Not yet" and every refusal carry what would change them.
+11. **Tests at the lowest layer that can show the property**, first, and every incident becomes a named test
+    (section 12).
+12. **Compatible by default.** A change to a versioned schema, format or protocol is additive or comes with a migration and
+    a version bump. A breaking change is an amendment here.
+13. **A user-visible output states its evidence.** A proposal, a report line and a history answer say what they rest on.
+14. **Surface parity.** A story that changes the API says what changes on the CLI, the dashboard and the MCP server, or why it does not. A capability never exists on one surface alone.
+15. **Unsafe code is forbidden in core.** Where an adapter needs it, it is isolated, justified in its design and tested.
+
+## 12. Testing architecture
+
+No safety property depends on someone remembering it. Cheapest layer first.
 
 | Layer | What it proves | Cannot prove |
 |---|---|---|
-| 1. Plan and reclaim properties | Over generated worlds: no `retire` without a verified other copy; planning twice gives one plan; an unobserved location yields no conclusion; no original ends under-copied without a proposal; no step lacks a reason; **no reclaim proposal touches an active claim or an under-copied original**; **no lossy step for an original, or before the summary is verified registered** | that the world was observed truthfully |
-| 2. Simulated fleet with faults | The executor and the safety protocol against in-memory locations that can: be unreachable, report success for everything, truncate output, flip a bit, fill up, change between plan and run, carry a name that lies, drop a transfer halfway, **keep snapshots so a removal frees nothing**, **crash mid-encode**, **a database written while it is snapshotted**, **a database offered a location on a network filesystem** | real disks, ssh, clocks |
-| 3. Adapter contract suites | One suite, run against every `Observe`, `Write`, `Remove`, `Transport` and `Transform` implementation. **Lossless: `decode(encode(x)) == x`; a corrupt encoding is detected.** **Snapshot: a restored snapshot passes the engine's integrity check and its row counts match the source** | platforms the suite is not run on |
-| 4. Real transport in a container | The ssh adapter and the probe over a real `sshd`, with the layer-2 faults applied for real | the first site's own hosts |
-| 5. Scenario tests on an invented network | The lifecycle end to end: a project is declared, provisioned, paused, finished, archived, restored. **An archive round trip: archive, destroy the working data, restore, byte-identical.** **A fleet filled past its watermark yields a ranked batch.** **Every produced asset has a recorded producer or is explicitly unattributed.** **A bundle verifies with coreutils alone.** **A database's lifecycle: a final snapshot is only proposed with the writer stopped, and the live database is earmarked only after the bundle verifies** | policy numbers a real site would choose |
+| 1. Plan and reclaim properties | Over generated worlds: no `retire` without a verified other copy; planning twice gives one plan; an unobserved location yields no conclusion; no original ends under-copied without a proposal; no step lacks a reason; no reclaim proposal touches a live claim or an under-copied original; no lossy step for an original, or before the summary is verified registered | that the world was observed truthfully |
+| 2. Simulated fleet with faults | The executor and the safety protocol against in-memory locations that can be unreachable, report success for everything, truncate output, flip a bit, fill up, change between plan and run, carry a name that lies, drop a transfer halfway, keep snapshots so a removal frees nothing, crash mid-encode, have a database written while it is snapshotted, or offer a network filesystem to a database | real disks, ssh, clocks |
+| 3. Adapter contract suites | One suite for every `Observe`, `Write`, `Remove`, `Transport`, `Transform` and `Snapshot` implementation. Lossless: decode of encode equals the input, and a corrupt encoding is detected. Snapshot: a restored snapshot passes the engine's integrity check and its row counts match the source | platforms the suite is not run on |
+| 4. Real transport in a container | The ssh adapter and the probe over a real `sshd`, with the layer 2 faults applied for real | the first site's own machines |
+| 5. Scenario tests on an invented network | The lifecycle end to end, driven through the API and again through each surface (a browser test of the dashboard; an MCP client test of the tools, including that no tool confirms or removes), including an archive round trip (archive, destroy the working data, restore, byte-identical), a fleet filled past its watermark yielding a ranked batch, a bundle verifying with coreutils alone, and a database's lifecycle | policy numbers a real site would choose |
 | 6. Site rehearsal | The site's real configuration against a simulated fleet built from a real observation, so the site sees what its policy would do before a byte moves | that the network matches tomorrow |
-| 7. Canary | A small synthetic asset in a scratch area of each location, taken through the whole chain on every sweep; if it fails, nothing else runs | nothing: it checks the other six |
+| 7. Canary | A synthetic asset taken through the whole chain on every sweep in production | nothing: it checks the others |
 
 Rules:
-- Every incident becomes a named test: a store holding a folder without a manifest; a machine whose `ssh` loses exit
-  codes; a folder that looks finished and is a live pack; the same name with different content; a copy in progress when
-  the sweep read it; a removal that freed nothing.
+
+- Every incident becomes a named test: a store holding a folder without a manifest; a machine whose remote shell loses
+  exit codes; a folder that looks finished and is a live pack; the same name with different content; a copy in progress
+  when the sweep read it; a removal that freed nothing.
 - Test data is invented. Real observations stay in the site's repository, used only by layer 6 there.
 - Time is injected; there is no `sleep` in a test.
-- The `prepare` fast path has a latency budget test against the simulated fleet, whose number comes from the first site's
-  measurement of hand-fetching.
+- The `prepare` fast path has a latency-budget test against the simulated fleet.
 - A defect found anywhere gets a test in the lowest layer that can reproduce it, before the fix.
 
-## 17. Replacing a site's scripts
+## 13. Adoption and migration
 
-A site's scripts fall into four groups. Sorting them honestly is the first migration job; most will be in group 4.
+A site's existing scripts fall into four groups: those that move or remove asset bytes (replaced by the actions); those
+that observe assets or projects (replaced by the sweep and the report after a parity period); those that stage a job's
+inputs (replaced by `prepare` as the same preparation step); and everything else, which stays in the site's repository.
+Sorting them honestly is the first migration job, and most will be in the last group.
 
-| Group | Example from the first site | Becomes |
-|---|---|---|
-| 1. Moves or removes asset bytes | a script that adds to the store, copies to machines and removes machine copies; one that deletes named folders from a machine | the actions; the script becomes a thin shim over the CLI, then goes |
-| 2. Observes assets or projects | a read-only census across machines; a project census | the sweep and the report, after a parity period |
-| 3. Stages a job's inputs | a prestart step that copies inputs from a share to local disk | `prepare` as the same prestart task |
-| 4. Anything else: host maintenance, backups, monitoring, installs | storage-appliance scrub and snapshot scripts, machine installers | not Gardener's; they stay in the site's repository |
+Policy, per action and not per script:
 
-Per action, not per script:
-
-1. **One owner per action at any time.** A site's configuration has a `mode` per action: `off`, `shadow`, `propose`,
+1. **One owner per action at any time.** The site's configuration has a `mode` per action: `off`, `shadow`, `propose`,
    `apply`.
-2. **Shadow, then propose, then apply.** In `shadow`, Gardener records what it would do and the site compares it with
-   what the script did; every difference is a defect in one of them.
-3. **Read what exists, do not reorganise it.** The store's existing layout and manifests are read as they are; `adopt`
-   brings an existing store into the state without moving a file. Existing projects are adopted by proposal from
-   observation (rule 8), never by asking for a declaration first.
-4. **Shim the old command line** so people and agents that know it are not broken. When nobody has called a shim for an
+2. **Shadow, then propose, then apply.** In `shadow`, Gardener records what it would do and the site compares it with what
+   its script did. Every difference is a defect in one of them.
+3. **Read what exists, do not reorganise it.** A store's existing layout and manifests are read as they are; `adopt` brings
+   it into the state without moving a file. Existing projects are adopted by proposal from observation (A8).
+4. **Shim the old command line** so people and AI agents that know it are not broken. When nobody has called a shim for an
    agreed period, it goes.
-5. **Parity before deletion.** A script is deleted only after its replacement has run in `propose` through real cases,
-   the site's rehearsal passes, and its tests have been ported to the nearest layer here.
-6. **Rollback is a mode change.** Gardener's writes only add until removals are enabled, and removals wait for a person.
-7. **After removals are enabled, anything else that moves assets is a defect** (baseline section 11). The site enforces it
-   by deleting the old ways.
+5. **Parity before deletion.** A script is deleted only after its replacement has run in `propose` through real cases, the
+   site's rehearsal passes, and its tests are ported to the nearest layer here.
+6. **Rollback is a mode change.** Writes only add until removals are enabled, and removals wait for a person.
+7. **After removals are enabled, anything else that moves assets is a defect** (`baseline.md` section 11). The site
+   enforces it by deleting the old ways.
 
 Data at risk now does not wait: originals that exist on one machine are protected by the site's existing means the day
 they are found, not the day `protect` ships.
 
-## 18. Stories: dependencies, not an order
-
-The order of work comes from story creation in Ceetrix, from the dependencies below and the owner's priorities. This
-section lists the themes and what each needs, so that the stories can be cut without losing a requirement.
-
-| Theme | Delivers | Needs |
-|---|---|---|
-| Foundations | workspace, CI, the dependency-rule test, the testkit skeleton, core data, the configuration schema and `check-config`, the example network | nothing |
-| Observe and attribute | local and ssh locations, the probe, the model kind reading the existing manifests, the sweep, the report (**including the unattributed total and physical against logical bytes**), metrics, the state file, proposed projects | Foundations |
-| Protect | `Write`, the staged-commit protocol, `Transport` (relay), `adopt`, class declaration, `protect`, first-run-is-confirm, the inbox notifier, approvals bound to evidence | Observe and attribute |
-| Reclaim and archive | `Remove` and `Guard`, `retire` with its recoverability window, watermarks and ranked batches, the freed-space check, the bundle and its verifier, `finished to archived` | Protect |
-| Provision and prepare | the publisher source, `fetch`, `place`, scheduled re-verify, claims and expiry, `prepare` and `release` with the fast path, the daemon API and CLI client, the scheduler adapter, direct transport | Protect |
-| History | the read model and its queries | Observe and attribute for what has been seen; Provision and prepare for "used" to be trustworthy |
-| Transforms | encodings while copying, then the `summarise` disposition and the summary job request | Reclaim and archive |
-| Databases | the database concept, the `database-snapshot` kind, snapshots through the engine's backup facility, `protect` and `place` for databases, writer-stopped proposals, the network-filesystem refusal | Protect (snapshots are assets, so copying, verifying and placing are Protect's) |
-| More kinds | dataset, image, lake asset, one each | Protect |
-
-Transforms in place (rewriting a copy where it sits) are not a theme: they are built only if a site asks.
-
-## 19. Databases
-
-Definition and the six differences from an asset: `baseline.md` section 2, Databases. This section is how they are
-handled. SQLite is the first engine because the first site has several; others are later `Snapshot` implementations.
-
-| Step | What happens |
-|---|---|
-| **Observe** | The probe recognises a database by its file header, reports whether a process holds it open for writing, and reports the location's filesystem type. A database is `tracked` once it belongs to a project; until then it is `unattributed`, like any bytes |
-| **Admit** | A location on a network filesystem is refused for a database. The refusal is an admission rule over an observed fact, so it holds even if configuration is wrong |
-| **Snapshot** | `Snapshot::snapshot` runs at the location, inside the probe, through the engine's own backup facility, into a staged name. It is the only way Gardener copies a database. The result is a `database-snapshot` asset related to the database by `snapshot-of`, with its content hash |
-| **Verify** | The engine's integrity check, row counts equal to the source's at the instant of the snapshot, and the content hash, all after the snapshot has been read back at its destination |
-| **Place and protect** | A snapshot is placed and protected like any asset. How often snapshots are taken, how many are kept and where are policy |
-| **Restore** | `place` of a database at another location restores a snapshot there and verifies it. It never moves live files |
-| **Archive or move** | The final snapshot needs the writer stopped. Gardener **proposes** the stop, with the evidence (who holds the file open), and a person or the scheduler does it. The live database is earmarked only after the bundle has verified, and only on `confirm` |
-
-**Class.** By cost of loss, like anything else. A database a job can rebuild from other assets is `regenerable` and has a
-`derived-from` relation to them (and `requires` to the code that rebuilds it). A database that holds the only copy of
-something is an `original`, and its snapshots must satisfy the copies policy requires.
-
-**Direction of truth.** For an asset the store is authoritative and caches are copies. Here the live database is
-authoritative and snapshots in a store are the copies. Reclaim therefore never treats the live database as a cache copy,
-and never earmarks a snapshot that is the last one of a state policy requires.
-
-Worked example, generic: an analytics database written by a collector's ingest from a lake. It is a database, in a
-project, class `regenerable` (it can be rebuilt from the lake, an `original`, at a cost), on a local filesystem. Protection:
-snapshots to a location with enough durability, a count that is the site's policy. At the project's end: a proposal to
-stop the collector, a final snapshot, the bundle, and only then an earmark on the live file.
-
-Not covered: lakes and bare git repositories share the shape (live, one writer, a consistent snapshot needed). Whether
-they share this concept is open (`baseline.md` section 10).
-
-## 20. Open questions and numbers
+## 14. Open questions and numbers
 
 Questions:
 
-- **Job outputs.** A job's save step (results back to a share): a produced asset (Gardener's, with a project) or a file a
-  job owns? With projects, the answer is probably "produced asset"; confirm with the site.
-- **Where the probe is built and trusted:** CI artifacts pinned by hash in the site's configuration. Who signs them?
-- **Reading a store's existing layout:** configuration of the model kind, or a second kind?
+- **Probe build and trust:** artifacts pinned by hash in configuration. Who signs them, and is the build reproducible?
+- **Client authentication** for remote clients, and **how an answer is tied to a person** (section 10.2).
+- **Encryption at rest** for bundles and the state file: per store, by policy?
+- **Whether a job whose `prepare` cannot reach the daemon** waits, fails or proceeds.
+- **The dashboard and the MCP server:** how a person and an AI agent authenticate; which tools and pages are in the first release; whether the MCP server needs an HTTP transport as well as standard input and output.
 - **Which platforms the probe must run on:** a fact about the first site, to be asked of the session that looks after it.
-- **What a person sees and how they answer:** the channel, and what makes a proposal decidable in one reading.
-- **How a job file declares assets and its project** so that it stays readable and portable.
+- **The size of the state at the first site:** the number of files per location and of assets, and the event table's
+  growth, measured before sizing.
+- **Reading a store's existing layout:** configuration of the model kind, or a second kind?
+- **Job outputs:** a job's save step is a produced asset belonging to a project, or a file the job owns? Probably the
+  former; confirm with the site.
+- **Which grouping heuristic** proposes projects well enough to confirm in one reading (7.3).
+- **How a job file declares its assets and project** so that it stays readable and portable.
 - **Relations in retirement:** may a base model go while its fine-tune stays?
-- **Databases:** whether lakes and bare git repositories share the concept; how the engine of a database is told apart
-  beyond the file header (SQLite first); and how snapshot cadence is expressed in policy.
+- **Databases:** whether lakes and bare git repositories share the concept; how an engine is told apart beyond the file
+  header (SQLite first); how snapshot cadence is expressed in policy.
 - The rest of `baseline.md` section 10 stands.
 
-Numbers this design needs and does not invent. They are site policy, supplied by the owner or the session that looks
+Numbers this design needs and does not invent. They are site policy, supplied by the owner or by the session that looks
 after the site, and some need real data: the watermarks per location; each project's budget; the idle period before a
-pause is proposed; the recoverability windows; how much summarised text counts as an acceptable replacement for logs (needs a sample of
-real logs); the number of sweeps that counts as parity; the period before a shim is deleted; the `prepare` latency
-budget.
+pause is proposed; the recoverability windows; how much summarised text counts as an acceptable replacement for logs
+(needs a sample of real logs); the number of sweeps that counts as parity; the period before a shim is deleted; the
+`prepare` latency budget; the cap on streams per route and on bytes removed per run; how recently a copy must have been
+observed for the `prepare` fast path; the interval between sweeps and between scheduled re-verifications; per-client
+limits.

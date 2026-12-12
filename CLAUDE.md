@@ -37,10 +37,10 @@ result is posted as a comment on the story.
    `docs/design/traceability.md`. Each interface has one owner story. A change must stay compatible, or be recorded as
    an amendment with the affected stories listed.
 5. **Safety rules.** Which of the baseline's design rules (section 4) and the architecture's rules (section 4) it relies
-   on, and which test layer (architecture section 16) covers each.
+   on, and which test layer (architecture section 12) covers each.
 6. **Dependencies.** It needs only earlier stories and creates no cycle.
 7. **Scope.** The PRD's acceptance criteria cover everything the design names. No silent reduction.
-8. **Numbers.** Every number is policy with an owner, or is listed in `architecture.md` section 20.
+8. **Numbers.** Every number is policy with an owner, or is listed in `architecture.md` section 14.
 
 Rules:
 

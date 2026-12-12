@@ -19,28 +19,31 @@ Rules:
 
 ## Interfaces
 
-Seeded from `architecture.md` section 11. The owner column is filled when the first story that introduces the interface
+Seeded from `architecture.md` section 5. The owner column is filled when the first story that introduces the interface
 is created. An interface with no owner when a story needs it means the story is its owner, or the matrix is wrong.
 
 | Interface | Kind | Defined in | Owner story |
 |---|---|---|---|
-| `plan` (pure function) | function | architecture 11 | |
-| `reclaim` (pure function) | function | architecture 11 | |
-| `Observe` | trait | architecture 11 | |
-| `Write` | trait | architecture 11 | |
-| `Remove` | trait | architecture 11 | |
-| `Transport` | trait | architecture 11 | |
-| `Transform` | trait | architecture 11 | |
-| `Snapshot` | trait | architecture 11, 19 | |
-| `Kind` | trait | architecture 11 | |
-| `Source` | trait | architecture 11 | |
-| `Bundle` | trait | architecture 11 | |
-| `Scheduler` (read side) | trait | architecture 11 | |
-| `Notifier` | trait | architecture 11 | |
-| `Store` | trait | architecture 11 | |
-| `Clock` | trait | architecture 11 | |
+| `plan` (pure function) | function | architecture 5.2, 7.1 | |
+| `reclaim` (pure function) | function | architecture 5.2, 7.7 | |
+| `Observe` | trait | architecture 5.3 | |
+| `Write` | trait | architecture 5.3 | |
+| `Remove` | trait | architecture 5.3 | |
+| `Transport` | trait | architecture 5.3 | |
+| `Transform` | trait | architecture 5.3 | |
+| `Snapshot` | trait | architecture 5.3, 7.9 | |
+| `Kind` | trait | architecture 5.3 | |
+| `Source` | trait | architecture 5.3 | |
+| `Bundle` | trait | architecture 5.3 | |
+| `Scheduler` (read side) | trait | architecture 5.3 | |
+| `Notifier` | trait | architecture 5.3 | |
+| `StateStore` | trait | architecture 5.3 | |
+| `Clock` | trait | architecture 5.3 | |
 | the state file's tables | schema | baseline 4 | |
-| the probe's framed protocol | protocol | architecture 14 | |
-| the site configuration schema | schema | baseline 11, architecture 13 | |
+| the probe's framed protocol | protocol | architecture 5.4 | |
+| the site configuration schema | schema | baseline 11, architecture 5.2 | |
 | `prepare`, `release`, `where` | API | baseline 11 | |
-| the bundle's layout | format | architecture 7 | |
+| the bundle's layout | format | architecture 6.3 | |
+| the HTTP API (the one interface the surfaces are clients of) | API | architecture 5.5 | |
+| the MCP server's tools and resources | API | baseline 1.3, architecture 5.5 | |
+| the web dashboard's pages | UI | baseline 1.3, architecture 5.5 | |

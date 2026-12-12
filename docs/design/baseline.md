@@ -199,7 +199,7 @@ from the same lifecycle, and because three of them are not people.
 | **Outside source** | service | (passive) | A model publisher, a container registry, a dataset host: where `refetchable` assets come from | uploads to one, or treats it as a store |
 | **Store** and **offsite** | location | (passive) | Authoritative, durable holders of copies, bundles and the state file's own backup | treats a cache as one |
 | **Notifier channel** | service | Delivering a proposal and taking an answer | Chat, email or a pager: how the owner is reached and answers | stores a credential; relies on the answer's arriving |
-| **AI agent** | software | The same as a researcher, in machine-readable form | Three roles (below) | confirms a removal |
+| **AI agent** | software | The same as a researcher, in machine-readable form | Three roles (below), through the MCP server or the API | confirms a removal |
 | **Gardener** | software | The lab's data in order | Observes, plans, proposes, acts when allowed, records | allocates compute, holds a secret, or acts on a claim it was not given |
 
 An AI agent can take three roles, each already served by an interface that exists for a person:
@@ -215,6 +215,35 @@ An AI agent can take three roles, each already served by an interface that exist
 
 Every actor that is not a person speaks to Gardener through the same few interfaces: `prepare`, `release`, `where`, the
 state read for history, and the observation of locations (section 11).
+
+#### The surfaces
+
+A person or an AI agent meets Gardener through one of four surfaces. They are **views of one interface**: a thing that
+can be done on one is done by the same rules on the others, and none can do what the interface does not allow.
+
+| Surface | For | What it is for |
+|---|---|---|
+| **Web dashboard** | owner, researcher | Seeing the state of the system at a glance, and answering proposals. Read-mostly |
+| **MCP server** | AI agents | Working with Gardener as tools and resources: `prepare`, `release`, `where`, history, the report, proposals, objecting. Nothing that confirms or removes |
+| **CLI** | owner, researcher, scripts | The same, from a terminal, and the commands that need no daemon (checking configuration, planning, simulating) |
+| **HTTP API** | schedulers, jobs, the other surfaces | The one interface the others are clients of |
+
+The **web dashboard** shows, from the state and nothing else: the headline (the unattributed total, unprotected originals,
+locations against their watermarks); every project and its lifecycle state, workspace and budget; the proposals waiting,
+each with its evidence, effect and what it frees; earmarked copies and their windows; the sweep's health, including
+locations that are stale or unreachable; and the events, as a timeline per project, asset or location. It answers the
+history questions of J9. A person can answer a proposal from it, by the same authenticated path as any notifier
+(`architecture.md` section 10.2); it is the place where the question "what is the state of the lab?" is answered in one
+look.
+
+The **MCP server** gives an AI agent every capability of its three roles (section 1.3) and no more: it can read, ask,
+prepare, release, declare results and object, and it can never confirm or remove. Everything it returns states its
+evidence, so an AI agent can act on it or explain it. What a surface returns from the state (names, descriptions, summary
+text) is data; an AI agent treats it so.
+
+**Parity.** A capability that is visible to a person on the dashboard is available to an AI agent through the MCP server,
+except confirming, which only a person does. A change to the interface is reflected in all four surfaces in the same story,
+or the story says why not.
 
 ### 1.4 The service blueprint
 
@@ -269,7 +298,7 @@ first run of any action at a site is `confirm` whatever the policy says.
 | J1.1 | Owner | Describes the site in its own configuration: locations and their roles, kinds in use, policies | Errors in the configuration, in one reading, before anything runs | Reads and validates the configuration; refuses one that names no store | n/a |
 | J1.2 | Machine and operating system | Its timer starts a sweep; each machine answers the probe with its files, free space and filesystem type | | Observes every location read-only; ends each answer with a count and a checksum so a truncated answer is not mistaken for a complete one | automatic |
 | J1.3 | Gardener | | | Matches what it finds to known assets; marks the rest `untracked` and `unattributed`; recognises databases by file header; records physical and logical bytes | automatic |
-| J1.4 | Owner | Reads the first report | Totals by location; the **unattributed** total as the headline; originals with fewer copies than policy; locations near full | Records an event for each observation | n/a |
+| J1.4 | Owner | Reads the first report, in the dashboard or the CLI | Totals by location; the **unattributed** total as the headline; originals with fewer copies than policy; locations near full | Records an event for each observation | n/a |
 | J1.5 | Owner | Confirms, edits or rejects proposed projects | "These 14 folders and 6 job names look like one project: adopt?" with sizes and last activity | Groups bytes into proposed projects; on confirmation, attributes them | confirm |
 | J1.6 | Owner | Says which assets are originals (the one thing it cannot observe) | One question per group, not per file | Records the class | confirm |
 
@@ -414,7 +443,7 @@ original and is protected here, like any other.
 
 | Step | Who | Does | Gardener shows | Gardener does | Level |
 |---|---|---|---|---|---|
-| J9.1 | Researcher, owner or AI agent | Asks | | | n/a |
+| J9.1 | Researcher, owner or AI agent | Asks, from the dashboard, the CLI or the MCP server | | | n/a |
 | J9.2 | Gardener | | An answer: *where, which version, when, who* | Reads the state and the events; reads nothing from the bytes | n/a |
 | J9.3 | Gardener | | Where it is **only** "last seen at", not "used"; where the bytes are now, or when and by whom they were removed and on what evidence | Labels each fact by the evidence it rests on | n/a |
 
@@ -501,7 +530,7 @@ Three derived words:
   exists or a person has confirmed). Every action is idempotent, checks its preconditions when it runs and not only when
   it was planned, and records events. Larger operations are compositions of these, never new primitives: *move* is
   `place`, `verify`, `retire`; *archive* is the project's bundle written and verified, then `retire` of its working data
-  (`architecture.md` section 7).
+  (journey J6, and `architecture.md` section 7.8).
 - **Approval level**: per policy, an action is `automatic`, `announce` (done after a stated delay unless someone
   objects) or `confirm` (waits for a person). The default for anything that removes bytes is `confirm`. The first time
   an action, or the first removal of a kind, runs at a site it is `confirm` whatever the policy says.
@@ -610,9 +639,18 @@ a location that keeps snapshots a removal can free nothing, so a proposal says "
 removal records what was actually freed.
 
 **Project lifecycle.** A project moves `declared`, `active`, `paused`, `finished`, `archived`, and back to `active` by a
-person. Each transition is an action with an approval level (`architecture.md` section 6). Pausing releases caching
-claims and protects originals; archiving writes a self-describing bundle (a manifest, the provenance, the declared
-results, and optionally a summary) to a store, and only then proposes retiring the working data.
+person. Each transition is an action with an approval level; the defaults below are proposals, and the first run of any
+transition at a site is `confirm` whatever the policy says. Pausing releases caching claims and protects originals;
+archiving writes a self-describing bundle to a store, and only then proposes retiring the working data.
+
+| Transition | Trigger | What happens | Default approval |
+|---|---|---|---|
+| declared to active | a person, a template, or a proposal from observation | create the workspace, set the budget, place what the template names, create claims | confirm |
+| active to paused | a person, or a proposal after inactivity | release caching claims, protect originals, keep or compact the workspace | announce |
+| paused to active | a person, or a job's `prepare` | place the working set again, verify | automatic |
+| active to finished | a person | no new claims expected | confirm |
+| finished to archived | follows finished | write and verify the bundle; then propose retiring the working data | confirm |
+| archived to active | a person | restore from the bundle, verify | confirm |
 
 ```
             claims                    observations
@@ -631,7 +669,7 @@ One Rust workspace. The names are proposals **[open]**.
 |---|---|---|
 | `gardener-core` (library) | The model in section 2, the state store, policy evaluation, the planner, the events | Nothing outside itself: no scheduler, no transport, no site |
 | Adapters (traits in core, implementations in their own crates) | `Inventory` (observe a location), `Transport` (move bytes between two locations), `Scheduler` (turn jobs into claims; how a job asks for `prepare`), `Notifier` (put a proposal in front of a person and take the answer), `Kind` (per asset type) | One outside system each |
-| `gardener` (daemon, HTTP API, CLI) | Runs sweeps on a schedule, serves `prepare` and `release`, serves the state for reading, takes confirmations | Core and the adapters the site's configuration enables |
+| `gardener` (daemon, HTTP API, web dashboard, MCP server, CLI) | Runs sweeps on a schedule, serves `prepare` and `release`, serves the state for reading, takes confirmations | Core and the adapters the site's configuration enables |
 | Site configuration | Locations and their roles, kinds in use, policies and their numbers, which adapters and how to reach things | One network. **It does not live in this repository** |
 
 State is one SQLite file on the machine that runs the daemon: tables `asset`, `location`, `copy`, `claim`, `relation`,
@@ -727,7 +765,7 @@ Nothing in `gardener-core` may assume which of the three it is running under. Th
 The journeys (section 1.4) are what stories are cut from; the order is set below and in Ceetrix.
 
 **The order is set in story creation, in Ceetrix.** This section fixes only what cannot be reordered, because each is a
-safety dependency. The themes and what each needs are in `architecture.md` section 18.
+safety dependency. The themes are cut from the journeys (section 1.4) at story creation.
 
 - **Nothing writes before it can observe.** The model, the configuration format, the state store and an observe-only
   sweep (the states in section 2 as queries, a readable report including the unattributed total, metrics) come first.
@@ -759,7 +797,8 @@ names and paths are deliberately absent, as everywhere in this repository.
 
 - Agentless observation over the access the daemon's host already has, or a small resident helper on each location? The first
   site suggests agentless first.
-- What a person sees and how they answer: which channel, what a proposal must contain to be decidable in one reading.
+- What a person sees and how they answer: which channel (the dashboard is one), what a proposal must contain to be decidable in one reading.
+- How the dashboard and the MCP server authenticate a person and an AI agent, and which MCP tools exist in the first release.
 - How claims are expressed in a job file so that a job stays readable and portable between sites.
 - Whether an asset's class can ever be inferred, or must always be stated when it first appears.
 - How relations change retirement: may a base model go while its fine-tune stays?

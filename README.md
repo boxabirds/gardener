@@ -79,6 +79,10 @@ A small set of **actions** does all the work: `fetch`, `place`, `verify`, `adopt
 are compositions: *move* is place, verify, retire; *archive* writes a self-describing bundle (manifest, provenance,
 results, optionally a summary), verifies it, and only then proposes retiring the working data.
 
+You meet it through a **web dashboard** (the state of the lab in one look, and where proposals are answered), a **CLI**,
+and an **MCP server** so that AI agents can work with it: prepare assets, ask history, object. An AI agent can never
+confirm a removal; only a person does.
+
 ## Principles that decide the shape
 
 - **Removal is the last step of a verified chain,** never the first, and it waits for a person unless a policy says
@@ -125,8 +129,8 @@ The design was checked against what already exists, so as not to rebuild it.
 1. [`docs/design/baseline.md`](docs/design/baseline.md): the product vision (the problems, who takes part, and the service
    blueprint of ten journeys), then the concepts, the loops, the boundaries, and what is and is not this repository's
    concern.
-2. [`docs/design/architecture.md`](docs/design/architecture.md): the abstractions, crate layout, safety protocol, testing,
-   and how a site's existing scripts are replaced.
+2. [`docs/design/architecture.md`](docs/design/architecture.md): the technical solution architecture: technologies, components
+   and runtime views (Mermaid), key algorithms, non-functional requirements, and the technical policy story designs follow.
 3. [`pocs/baby-rucio-poc-1.md`](pocs/baby-rucio-poc-1.md): the proof of concept on Rucio.
 
 ## Contributing
