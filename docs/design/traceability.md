@@ -20,7 +20,7 @@ Rules:
 | 1 | Know the read-only build cannot write to or remove from any location | foundations-and-simulator | enables 0 to 1 | | P1, P4 | enables ring 0 and 1 | 2, 4 (rules 11 to 13), 8 | core types of the eleven words; `Observe`, `Write`, `Remove`, `Clock`; build flavours and the read-only build check | none | |
 | 2 | Keep Gardener's memory in one file I can back up and restart from | foundations-and-simulator | 0, 1 | | P5, P1 | supports J1 to J10 | 2, 4 (rules 7, 9) | `StateStore`; the state's tables; the event schema; migrations; the instance lock | 1 | |
 | 3 | Describe my lab in one configuration file and check it before anything runs | foundations-and-simulator | 0 | | P6, P2 | J1.1, J10.1 | 2, 11 | the site configuration schema; the policy keys; per-action modes; `check-config` | 1 | |
-| 4 | Explore a lab that does not exist, with faults I choose | foundations-and-simulator | enables 0 | | P1, P4, P5 | enables ring 0 | 8 | the test kit; the fault catalogue; the scenario file format; `gardener sim` | 1 | |
+| 4 | Explore a lab that does not exist, with faults I choose | foundations-and-simulator | enables 0 | | P1, P4, P5 | enables ring 0 | 8 | the test kit; the fault list; the scenario file format; `gardener sim` | 1, 2, 3 | |
 | 5 | Get a complete, trustworthy answer from every machine, or a clear failure | observe-and-report | 1 | | P1, P2, P4 | J1.2 | 3, 4 (rule 3) | the probe's framed protocol; the probe binary; the local and ssh `Observe` implementations; the pinned-probe-hash check | 1, 3, 4 | |
 | 6 | Recognise the models already in my store and on my machines | observe-and-report | 1 | | P2, P4 | J1.3 | 2, 5 | `Kind`; the model kind; the identity and sampled-signature algorithms | 1, 2, 5 | |
 | 7 | See what a sweep found as one report, with the unattributed total first | observe-and-report | 1 | | P1, P2, P4 | J1.4 | 2 (states), 3 | `plan` (state derivation); the sweep; the report read model; the summary event | 2, 3, 6 | |
@@ -127,7 +127,7 @@ is created. An interface with no owner when a story needs it means the story is 
 | `HostTarget` (render, check, apply) | trait | architecture 5.3, 5.7 | |
 | the event schema | schema | architecture 6.1 | 2 |
 | the policy keys | schema | architecture 11 (rule 7) | 3 |
-| the test kit, fault catalogue and scenario file format | tooling | architecture 12 | 4 |
+| the test kit, fault list and scenario file format | tooling | architecture 12 | 4 |
 | the proposal record and log | schema | baseline 3 | 9 |
 | the compare listing format | format | baseline 8 | 10 |
 | project proposals, and the project and class actions | actions | baseline 2 | 11 |
