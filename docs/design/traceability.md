@@ -47,3 +47,6 @@ is created. An interface with no owner when a story needs it means the story is 
 | the HTTP API (the one interface the surfaces are clients of) | API | architecture 5.5 | |
 | the MCP server's tools and resources | API | baseline 1.3, architecture 5.5 | |
 | the web dashboard's pages | UI | baseline 1.3, architecture 5.5 | |
+| the measurements (names, kinds, labels) | schema | architecture 10.5 | |
+| the metrics extension's endpoint | API | architecture 5.7, 10.5 | |
+| the host contract (liveness, readiness, stop, instance guard) | protocol | architecture 9.1 | |

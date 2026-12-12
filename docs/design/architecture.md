@@ -62,6 +62,7 @@ the foundations design and recorded there.
 | Interfaces to the outside | One **HTTP API** (for `prepare`, `release`, `where`, history, the report, proposals, answers). The **CLI**, the **web dashboard** and the **MCP server** are clients of it | One interface, so no surface can do what another cannot, and one place to authenticate | A different interface per kind of client |
 | Web dashboard | A web application **served by the daemon** from assets embedded in its binary, reading the API | No second server to run; works with no outside network (no content from a third party at load) | A separate web service; a hosted dashboard |
 | MCP server | A **Model Context Protocol** server run as a subcommand of the binary (`gardener mcp`), a thin client of the API, over standard input and output, and over HTTP if a site needs it | An AI agent works with Gardener as tools and resources, and the server has no authority of its own | An embedded MCP server in the daemon (a second route to the state); tools that confirm |
+| Metrics | Measurements defined in core; the **Prometheus** text format served by an extension (`gardener-metrics-prometheus`), pulled by the monitoring system | Core stays free of any monitoring system; another format is another extension | Core depending on a metrics library; pushing from the daemon by default |
 | Diagrams | Mermaid, in the documents | Reviewable in a diff, rendered by the host | Binary diagram files |
 
 ### 3.2 Build versus adopt
@@ -133,13 +134,14 @@ flowchart LR
     APPR["Approvals"]
     HIST["History read model"]
     BUND["Bundle writer and verifier"]
-    METR["Metrics and health"]
+    METR["Measurements and health"]
     CORE["Core model and safety protocol"]
   end
 
   STATE[("State file (SQLite)")]
 
   subgraph Adapters
+    MET["Metrics extension (Prometheus format)"]
     OBS["Observe, Write, Remove (local, ssh)"]
     TRN["Transport"]
     SRC["Source (publisher, registry)"]
@@ -187,6 +189,7 @@ flowchart LR
   PROBE --> BYTES
   CONF --> PLAN
   METR --> STATE
+  MET --> METR
 ```
 
 ### 5.2 Components and crates
@@ -212,6 +215,8 @@ flowchart LR
 | Database engines | A `Snapshot` per engine, compiled into the probe | Engine-specific backup and checks | `gardener-engine-*` |
 | Sources | A publisher, a container registry, a local folder | Reading from outside | `gardener-source-*` |
 | Scheduler adapters | Read the job list for demands; the preparation-step client | The mapping from a scheduler's jobs to claims | `gardener-sched-*` |
+| Measurements and health | The named measurements of the system and its health, derived from the state and events; no format, no endpoint | The measurement names, kinds and labels | core |
+| Metrics extensions | Render the measurements in one monitoring system's format and serve them on a configured endpoint | The format and the endpoint | `gardener-metrics-*` (the first is `gardener-metrics-prometheus`) |
 | Notifiers | Put a proposal in front of a person and take the answer; the first is the daemon's own inbox | Delivery | `gardener-notify-*` |
 | Test kit | The simulated fleet, fault injection, contract suites, generators | Test infrastructure | `gardener-testkit` |
 | Daemon and CLI | Composition only: wires the above from configuration | Nothing else | `gardener` |
@@ -283,6 +288,61 @@ access, runs it from a temporary folder, reads framed output, and leaves nothing
 scheduler client, an HTTP client or an ssh library. The daemon crate is composition only. An adapter depends on core and
 on one outside system, and on no other adapter.
 
+### 5.7 Extensions and hosts
+
+`baseline.md` section 11 fixes the separation of concerns. This is how it is built.
+
+```mermaid
+flowchart LR
+  subgraph Core["Standalone: daemon, state, surfaces, inbox"]
+    CORE["gardener-core"]
+    DAEMON["gardener daemon (composition)"]
+    CORE --- DAEMON
+  end
+  subgraph Ext["Extensions (optional, chosen by configuration)"]
+    SN["gardener-sched-nomad"]
+    MP["gardener-metrics-prometheus"]
+    LS["gardener-location-ssh"]
+    NT["gardener-notify-*"]
+  end
+  subgraph Hosts["Hosts (packaging, not code)"]
+    SD["System unit"]
+    NJ["Nomad job"]
+    K8["Kubernetes deployment"]
+  end
+  NOMAD["Nomad"]
+  PROM["Prometheus"]
+  SN --> CORE
+  MP --> CORE
+  LS --> CORE
+  NT --> CORE
+  DAEMON --> SN
+  DAEMON --> MP
+  SN -- "reads job list, prepare client" --> NOMAD
+  PROM -- "scrapes" --> MP
+  SD -- "runs and restarts" --> DAEMON
+  NJ -- "runs and restarts" --> DAEMON
+  K8 -- "runs and restarts" --> DAEMON
+  NOMAD --- NJ
+```
+
+| Outside system | Relationship | Where it lives | Direction |
+|---|---|---|---|
+| **Nomad** as the scheduler | Reads the job list to make claims; the preparation step calls `prepare`; its event stream is an input | `gardener-sched-nomad`, an adapter behind `Scheduler` | Gardener reads; the job calls Gardener |
+| **Nomad** as the host | Runs and restarts the daemon, places it on the controller | A job file in the deployment examples, per the host contract (section 9.1). No crate | Nomad controls the process; Gardener never calls Nomad for this |
+| **Kubernetes** | The same two roles, as an operator and an init container | An adapter crate and a deployment manifest | As above |
+| **Prometheus** | Scrapes the measurements | `gardener-metrics-prometheus`, an output extension | Prometheus pulls; Gardener takes nothing from it |
+| **Alertmanager and dashboards** | Alert rules and dashboards over the metrics | The site's repository. Example rules for the invented network ship in the deployment examples | Not Gardener's |
+
+- **Composition.** Extensions are crates linked into the daemon at build time and enabled by the site's configuration;
+  there is no dynamic loading, so what runs is what was built and tested. A release binary carries the first-party set;
+  a site that enables none still has a working daemon.
+- **Extensions never reach into one another** and are tested by the contract suites of their trait. Core's dependency test
+  (5.6) covers them all.
+- **A monitoring system is never an input to a decision** (A4). Free space comes from the probe, not from a metric.
+- **Metrics are measurements first.** Core defines them (a name, a kind, and bounded labels); an extension only renders
+  them. Section 10.5 sets the naming and label rules.
+
 ## 6. Data architecture
 
 ### 6.1 The state
@@ -316,6 +376,7 @@ erDiagram
 - **Schema migrations are forward-only and versioned.** The daemon refuses a state file newer than itself.
 - **The state file is a database, and an original.** It is protected by the same `Snapshot` mechanism as any database,
   placed in a store and offsite, and each project's provenance is also written into its bundle.
+- **One daemon per state file, guarded.** The daemon takes an exclusive lock on the state file at start and refuses to run if it cannot, so two hosts that both start one (a restart that overlaps its predecessor) cannot both write.
 - **Single writer.** One daemon, write-ahead logging, readers (the CLI and the API's read paths) do not block the writer.
 - **Per-location leases.** A step that writes to a location takes a lease row with an expiry, so one writer per location
   holds across a daemon crash.
@@ -646,14 +707,35 @@ flowchart TB
 
 - **One daemon per site, one state file, one writer.** The CLI is a client except for commands that need no daemon
   (`check-config`, `plan` against a state file, `sim`).
-- **The daemon runs outside the scheduler.** The scheduler will depend on Gardener to prepare assets, so a Gardener that
-  is a scheduler job needs the scheduler to start it, which is circular. A scheduler's job also cannot see the
-  controller's login keys, and Gardener holds no secrets. It runs as a service unit on the controller.
+- **The default host is a service unit on the controller.** The scheduler will depend on Gardener to prepare assets, so a
+  Gardener that is a scheduler job needs the scheduler to start it, and its own jobs must never wait on itself. A
+  scheduler's job also sees only what its driver gives it, and Gardener needs the controller's access. A scheduler *may*
+  host it (9.1) if those conditions hold.
 - **The probe is transient.** Nothing resident on a machine, nothing installed, no sudo.
-- **Hosting.** The core fits three hosts (`baseline.md` section 7): a scheduler's service job or a system unit, an
-  operator on Kubernetes, or standalone. Nothing in core assumes which.
+- **Hosting.** The same daemon runs under any of three hosts (`baseline.md` section 7): a system unit, a scheduler's job, or
+  an operator on Kubernetes. Nothing in core assumes which. What every host gets is the contract in 9.1.
 - **Crash recovery.** On start the daemon reads the state, releases expired leases, reports staged names it finds, and
   re-plans. Steps are idempotent (A9), so nothing is "resumed": the plan is made again from the evidence.
+
+### 9.1 The host contract
+
+What Gardener provides to any host, and what it asks of one. A host is a packaging of the daemon, not code in it.
+
+| Gardener provides | A host provides |
+|---|---|
+| **One foreground process**, no daemonising, one configuration path and one state directory as arguments | **Placement** on the machine that has the access Gardener needs (the controller). The daemon uses the host's access and holds no secret |
+| **Liveness and readiness** endpoints: live when running, ready when the state is open, migrated and locked | **A persistent state directory**, and a persistent place for the probe artifacts |
+| **A graceful stop** on the termination signal: finish the step in hand at an atomic point, never mid-rename, leave staged names for the next start; a stop timeout long enough for that is the host's to set | **Restart on failure**, with a back-off |
+| **A guard against two instances** (the lock in 6.1): a second start refuses | **At most one instance**: never a replacement started before its predecessor has stopped, though the guard is the backstop |
+| **Diagnostic output on standard output and error**, structured, and no secret in it | **Collection** of that output |
+| **Reload of configuration** on a signal, validated before it takes effect | **A way to deliver a new configuration** from the site's repository |
+
+**A scheduler as host** (the Nomad case) is supported when the daemon's task: runs on the controller, with the access the
+daemon needs; makes **no `prepare` call** for itself and has no dependency on one; has a persistent state directory; and
+has its placement constrained to that one machine. Its restart behaviour, its drain behaviour and how it stops a task
+must be checked against the version in use **[open]**, because the guard in 6.1 is what keeps a misbehaving overlap from
+corrupting the state. The job file is an example in the deployment examples for the invented network, and the site's real
+one lives in the site's repository.
 
 ## 10. Non-functional requirements
 
@@ -730,8 +812,17 @@ assets per site is to be measured from the first site's observation before sizin
 ### 10.5 Observability and operability
 
 - **Events are the interface.** The notifier, the report, the metrics and the history are views over events.
-- **Metrics:** the unattributed total, unprotected originals, location fill against watermarks, proposals pending,
-  space freed against promised, verification failures, sweep duration and last success, canary result.
+- **Measurements** (core): the unattributed total, unprotected originals, location fill against watermarks, proposals
+  pending, space freed against promised, verification failures, sweep duration and last success, canary result.
+  **Rules for them:** one prefix for all; a name says what it measures and its unit; labels are drawn only from
+  **bounded** sets (location, kind, class, project, action, result), never a file, a path or an asset version, so the
+  number of series is bounded by the lab, not by its data; which label sets are exposed is policy, since a project's name
+  can be sensitive.
+- **Exposure** (an extension): `gardener-metrics-prometheus` serves them in the Prometheus text format on its own
+  endpoint, bound to an interface the site configures and read-only, so scraping can never reach a capability. Rendering
+  is from the state's readers and never blocks the writer. Pushing, or another format, is another extension.
+- **Alerting** is the site's: a rule over these measurements, such as "a location above its high watermark for longer than a
+  period", or "no successful sweep within a period". Examples ship for the invented network.
 - **Diagnostic output** is structured and carries no secret. It is not the events.
 - **Health.** A canary: a small synthetic asset in a scratch area of each location, taken through the whole chain on
   every sweep; if it fails, nothing else runs.
@@ -755,7 +846,7 @@ break one amends this page first.
 
 1. **Name the components.** A design states which components of section 5.2 it changes, and which interfaces of 5.3 it
    introduces or changes. Each interface has one owner story (`traceability.md`).
-2. **One crate per outside system.** A new adapter is a new crate behind an existing trait. Core imports no adapter (A11).
+2. **One crate per outside system.** A new adapter or output extension is a new crate behind an existing trait. Core imports no adapter and names no outside system (A11). A host is a deployment example, never a dependency.
 3. **Effects through capabilities only** (A2). A step is handed the capabilities its action needs and nothing wider.
 4. **Observations are complete or errors** (A4, A12). No interface returns partial data as if it were whole.
 5. **Every state change records an event in the same transaction** (6.1). A design lists the events it adds.
@@ -782,7 +873,7 @@ No safety property depends on someone remembering it. Cheapest layer first.
 | 1. Plan and reclaim properties | Over generated worlds: no `retire` without a verified other copy; planning twice gives one plan; an unobserved location yields no conclusion; no original ends under-copied without a proposal; no step lacks a reason; no reclaim proposal touches a live claim or an under-copied original; no lossy step for an original, or before the summary is verified registered | that the world was observed truthfully |
 | 2. Simulated fleet with faults | The executor and the safety protocol against in-memory locations that can be unreachable, report success for everything, truncate output, flip a bit, fill up, change between plan and run, carry a name that lies, drop a transfer halfway, keep snapshots so a removal frees nothing, crash mid-encode, have a database written while it is snapshotted, or offer a network filesystem to a database | real disks, ssh, clocks |
 | 3. Adapter contract suites | One suite for every `Observe`, `Write`, `Remove`, `Transport`, `Transform` and `Snapshot` implementation. Lossless: decode of encode equals the input, and a corrupt encoding is detected. Snapshot: a restored snapshot passes the engine's integrity check and its row counts match the source | platforms the suite is not run on |
-| 4. Real transport in a container | The ssh adapter and the probe over a real `sshd`, with the layer 2 faults applied for real | the first site's own machines |
+| 4. Real transport in a container | The ssh adapter and the probe over a real `sshd`, with the layer 2 faults applied for real. The host contract: a stop signal mid-step leaves only a staged name, a second instance refuses to start, readiness is false until the state is migrated and locked | the first site's own machines |
 | 5. Scenario tests on an invented network | The lifecycle end to end, driven through the API and again through each surface (a browser test of the dashboard; an MCP client test of the tools, including that no tool confirms or removes), including an archive round trip (archive, destroy the working data, restore, byte-identical), a fleet filled past its watermark yielding a ranked batch, a bundle verifying with coreutils alone, and a database's lifecycle | policy numbers a real site would choose |
 | 6. Site rehearsal | The site's real configuration against a simulated fleet built from a real observation, so the site sees what its policy would do before a byte moves | that the network matches tomorrow |
 | 7. Canary | A synthetic asset taken through the whole chain on every sweep in production | nothing: it checks the others |
@@ -792,6 +883,7 @@ Rules:
 - Every incident becomes a named test: a store holding a folder without a manifest; a machine whose remote shell loses
   exit codes; a folder that looks finished and is a live pack; the same name with different content; a copy in progress
   when the sweep read it; a removal that freed nothing.
+- A metrics extension has a contract test that the series count is bounded by the lab (locations, kinds, projects), not by the number of files, and that the endpoint exposes no capability.
 - Test data is invented. Real observations stay in the site's repository, used only by layer 6 there.
 - Time is injected; there is no `sleep` in a test.
 - The `prepare` fast path has a latency-budget test against the simulated fleet.
@@ -831,6 +923,7 @@ Questions:
 - **Client authentication** for remote clients, and **how an answer is tied to a person** (section 10.2).
 - **Encryption at rest** for bundles and the state file: per store, by policy?
 - **Whether a job whose `prepare` cannot reach the daemon** waits, fails or proceeds.
+- **Hosting by a scheduler.** Whether the site hosts the daemon under its scheduler or as a service unit (9.1), and the scheduler's behaviour on restart, drain and stop for the version in use.
 - **The dashboard and the MCP server:** how a person and an AI agent authenticate; which tools and pages are in the first release; whether the MCP server needs an HTTP transport as well as standard input and output.
 - **Which platforms the probe must run on:** a fact about the first site, to be asked of the session that looks after it.
 - **The size of the state at the first site:** the number of files per location and of assets, and the event table's

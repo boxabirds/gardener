@@ -822,8 +822,30 @@ The rule: **this repository works in concepts. A real network is one configurati
 | Which locations exist, their roles, addresses, paths, capacities; policy numbers; which adapters | the site's configuration, in the site's own private repository | this repository. No machine name, address, user path, account or token appears here, in code, tests, documents, examples or commit messages |
 | Credentials | the host Gardener runs on (its existing logins and keys) | Gardener's state or configuration. It stores no secret |
 | Alerting | the site's monitoring, fed by the metrics and events Gardener exposes | Gardener. It notifies about its own proposals; it is not a monitoring system |
+| The measurements Gardener makes of itself and the lab (what they are called, what they count) | Gardener (`gardener-core`) | the monitoring system. Core knows no format and no endpoint |
+| Rendering and serving those measurements for one monitoring system (an endpoint and a format) | an **extension** of Gardener, one per system (`gardener-metrics-*`) | core, and every other extension |
+| Keeping Gardener running: starting it, restarting it, where it runs | the **host**: a service manager, a scheduler or an operator, through the host contract (`architecture.md` section 9.1) | Gardener. It provides the contract and assumes no particular host |
 | What a model is good for, benchmarks, which engine reads which file format | whoever runs those workloads | Gardener. A model is bytes with an identity and relations |
 | Backups as a whole | the site | Gardener, except the one promise that an original has the copies its policy requires |
+
+### Extensions and hosts
+
+Gardener runs **standalone**: the daemon, its state, the surfaces (section 1.3) and an inbox for proposals, with no
+scheduler, no monitoring system and no orchestrator. Everything else is added around it and none is required:
+
+| Kind | What it does | Examples |
+|---|---|---|
+| **Adapter** (an extension that Gardener reads from or acts through) | One outside system behind one trait in core | a location over ssh, a model publisher, a scheduler's job list, a notifier channel |
+| **Output extension** | Renders what Gardener already knows for an outside system, and takes nothing from it | metrics for a monitoring system |
+| **Host** | Keeps the process running; supplies its placement and its access | a system unit, a Nomad job, a Kubernetes deployment |
+
+Rules: an extension is optional and chosen by the site's configuration; adding one never changes core; core never names
+the system it serves; a monitoring system is never an input to a decision (a removal rests on what Gardener read back,
+not on what a metric said). A host is not code: it is a packaging of the same daemon, and a site may use any one.
+
+A single outside system can stand in more than one relationship, and each is separate. **Nomad**, for example, is the
+**scheduler** (an adapter reading its job list, and a preparation step that calls `prepare`) and may be the **host** (a job
+that runs the daemon). Those are two pieces, in two places, that do not know about each other.
 
 ### The contract with a scheduler
 
