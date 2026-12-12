@@ -120,6 +120,9 @@ These add no concept; they are defined so that each is used one way.
 - **Budget**: the physical space a project may hold in its workspace. A number, and the site's policy.
 - **Watermark**: a free-space level of a location, high or low. Crossing the high one starts reclaim; reclaim stops at
   the low one. Numbers, and the site's policy.
+- **Reachability**: whether a location can be observed now. "Online" and "offline" mean this and nothing else (a
+  sleeping laptop is offline). They are never used for whether data can be used in place or must be staged first, and
+  the model uses no temperature words (hot, cold) for that either: the `store` and `cache` roles carry it.
 
 ### States a copy can be in
 

@@ -189,7 +189,7 @@ baseline stay; what changes is what a copy and a disposition can say.
 | Named | In Gardener | Safety |
 |---|---|---|
 | **Move** (archiving) | `place` or the bundle write, then `verify`, then `retire`. Archiving also derives an index and an optional summary (section 7) | The gap between copy and removal is where checking and the person live; an atomic move removes it. A "move" may exist as a CLI macro, never as a primitive |
-| **Copy** (backup, hot node) | `place` to a cache; `protect` to a store or offsite | exists |
+| **Copy** (to a backup, or to a node for use) | `place` to a cache; `protect` to a store or offsite | exists |
 | **Lossless compression** | an *encoding* of a copy: same asset, same identity, different bytes. Test: decoding returns the exact original bytes | decode-and-hash before the raw bytes go |
 | **Lossy compression** (summarise) | a *derived asset* made by a job, then `retire` of the source under disposition `summarise`; the edge is flagged `lossy`. Test: decoding does not return the original | never for an original; never automatic by default; the source is earmarked for removal for a recoverability window; provenance is never summarised |
 
