@@ -976,6 +976,6 @@ Numbers this design needs and does not invent. They are site policy, supplied by
 after the site, and some need real data: the watermarks per location; each project's budget; the idle period before a
 pause is proposed; the recoverability windows; how much summarised text counts as an acceptable replacement for logs
 (needs a sample of real logs); the number of sweeps that counts as parity; the period before a shim is deleted; the
-`prepare` latency budget; the cap on streams per route and on bytes removed per run; how recently a copy must have been
+`prepare` latency budget; the ring-exit counts of section 13 (7 sweeps, 30 days, 20 copies); the cap on streams per route and on bytes removed per run; how recently a copy must have been
 observed for the `prepare` fast path; the interval between sweeps and between scheduled re-verifications; per-client
 limits.
