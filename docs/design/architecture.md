@@ -278,6 +278,8 @@ access, runs it from a temporary folder, reads framed output, and leaves nothing
   tool that confirms, removes, or writes configuration.
 - **Results are bounded and labelled.** Every tool result is paginated, states the evidence it rests on, and, for a refusal
   or "not yet", says what would change it. Tool descriptions are part of the interface and are versioned with it.
+- **Until a person can be authenticated (10.2), the dashboard is view-only** and a person's answers are made from the CLI, as
+  the operating-system user running it.
 - **The dashboard** reads through the API with pagination, never triggers a sweep by being opened, and never blocks the
   writer. Its pages are the headline, locations, projects, proposals, earmarked copies, history and events, and sweep
   health. Which are in the first release is a story's decision.

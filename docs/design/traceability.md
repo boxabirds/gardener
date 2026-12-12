@@ -10,12 +10,14 @@ Rules:
 - **Each interface has exactly one owner story.** Two stories claiming one row is the contradiction this page exists to
   show.
 - Problems are P1 to P6 of `baseline.md` section 1.2, and journey steps are those of section 1.4. Words are those of `baseline.md` section 2.
+- **Ring** is the rollout ring (`baseline.md` section 8) a story is proven in. **Released in** is filled when the story ships:
+  a release can be cut after any story, so it is a tag, not a plan.
 
 ## Stories
 
-| Story | Outcome | Epic | Problems served | Journey steps | Baseline sections touched | Interfaces owned or changed | Depends on | Amendments |
-|---|---|---|---|---|---|---|---|---|
-| | | | | | | | | |
+| Story | Outcome | Epic | Ring | Released in | Problems served | Journey steps | Baseline sections touched | Interfaces owned or changed | Depends on | Amendments |
+|---|---|---|---|---|---|---|---|---|---|---|
+| | | | | | | | | | | |
 
 ## Interfaces
 

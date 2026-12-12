@@ -232,8 +232,9 @@ The **web dashboard** shows, from the state and nothing else: the headline (the 
 locations against their watermarks); every project and its lifecycle state, workspace and budget; the proposals waiting,
 each with its evidence, effect and what it frees; earmarked copies and their windows; the sweep's health, including
 locations that are stale or unreachable; and the events, as a timeline per project, asset or location. It answers the
-history questions of J9. A person can answer a proposal from it, by the same authenticated path as any notifier
-(`architecture.md` section 10.2); it is the place where the question "what is the state of the lab?" is answered in one
+history questions of J9. Once a person can be authenticated (`architecture.md` section 10.2) they can answer a proposal from it,
+by the same path as any notifier. Until then it is view-only and answers go through the CLI, as the person, by the
+operating system's own identity. It is the place where the question "what is the state of the lab?" is answered in one
 look.
 
 The **MCP server** gives an AI agent every capability of its three roles (section 1.3) and no more: it can read, ask,
@@ -501,7 +502,11 @@ acted on.
 - Its design may add detail but may not change an actor, a level or a promise. If it must, this section is amended first.
 - The order of stories is set in Ceetrix. The safety dependencies that cannot be reordered are in section 8. J1 alone is
   a complete, useful product: it replaces the manual survey and changes nothing.
-- A step that no story implements is a gap, and a story that implements no step is out of scope.
+- A story also names the **ring** (section 8) it is proven in. A story may exist to enable a ring (a synthetic asset, a
+  second verifier, quarantine) and need implement no journey step. Its acceptance list includes a fault scenario of ring 0.
+- A story is demonstrable on the dashboard and readable through the MCP server, over the simulator, before it is
+  enabled on a real location.
+- A step that no story implements is a gap, and a story that neither implements a step nor enables a ring is out of scope.
 
 ## 2. Concepts
 
@@ -791,7 +796,7 @@ it.
 | Ring | What runs | What can be lost |
 |---|---|---|
 | 0 | The simulated fleet, with faults: a verification that lies, a wrong class, a torn copy | nothing |
-| 1 | The real locations, **read-only**. The build has no `Write` or `Remove` capability | nothing, by construction |
+| 1 | The real locations, **read-only**. The build has no `Write` or `Remove` capability. Read-only means *locations*: Gardener's own state is written, and a person's confirmations of projects and classes (J1.5, J1.6) are made from the CLI | nothing, by construction |
 | 2 | Writes of **synthetic assets** that Gardener creates, in scratch folders. Writes only add and never overwrite | nothing real |
 | 3 | Removal of those synthetic assets on the real filesystems, including a filesystem that keeps snapshots | nothing real |
 | 4 | Real data, removal by **quarantine** only: the copy is renamed into a quarantine folder on the same volume. It is reversible at once, and a process that still needs the file fails loudly instead of silently losing it | nothing, while the quarantine is kept |
