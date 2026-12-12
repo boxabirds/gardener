@@ -195,7 +195,7 @@ from the same lifecycle, and because three of them are not people.
 | **Researcher** | person | Assets there when a job starts; results that can be found later | Starts, pauses, resumes and finishes projects; declares results; asks history | makes them declare ownership in advance, or move their files by hand |
 | **Scheduler** | service | Assets ready before a job's main task, a clear "not yet" if not | Turns jobs into claims; calls `prepare` and `release`; may ask where an asset already is | decides which machine runs a job |
 | **Job** | program | Its inputs, a place to write, an honest failure | Calls `prepare`; reads assets; writes outputs and declares results; ends, or dies | needs to know a path in advance, or to care where a copy lives |
-| **Machine** and its **operating system** | system | (passive) | Holds copies; reports its free space, filesystem type and files; sleeps, reboots, fills up, snapshots. Its timer starts the sweep. It is observed through a short-lived probe | is changed except through a capability the plan was given; trusts what a machine says without reading it back |
+| **Machine** and its **operating system** | system | (passive) | Holds copies; reports its free space, filesystem type and files; sleeps, reboots, fills up, snapshots. It is observed through a short-lived probe | is changed except through a capability the plan was given; trusts what a machine says without reading it back |
 | **Outside source** | service | (passive) | A model publisher, a container registry, a dataset host: where `refetchable` assets come from | uploads to one, or treats it as a store |
 | **Store** and **offsite** | location | (passive) | Authoritative, durable holders of copies, bundles and the state file's own backup | treats a cache as one |
 | **Notifier channel** | service | Delivering a proposal and taking an answer | Chat, email or a pager: how the owner is reached and answers | stores a credential; relies on the answer's arriving |
@@ -297,7 +297,7 @@ first run of any action at a site is `confirm` whatever the policy says.
 | Step | Who | Does | Gardener shows | Gardener does | Level |
 |---|---|---|---|---|---|
 | J1.1 | Owner | Describes the site in its own configuration: locations and their roles, kinds in use, policies | Errors in the configuration, in one reading, before anything runs | Reads and validates the configuration; refuses one that names no store | n/a |
-| J1.2 | Machine and operating system | Its timer starts a sweep; each machine answers the probe with its files, free space and filesystem type | | Observes every location read-only; ends each answer with a count and a checksum so a truncated answer is not mistaken for a complete one | automatic |
+| J1.2 | Machine and operating system | Each machine answers the probe with its files, free space and filesystem type | | Starts a sweep on its own timer; observes every location read-only; ends each answer with a count and a checksum so a truncated answer is not mistaken for a complete one | automatic |
 | J1.3 | Gardener | | | Matches what it finds to known assets; marks the rest `untracked` and `unattributed`; recognises databases by file header; records physical and logical bytes | automatic |
 | J1.4 | Owner | Reads the first report, in the dashboard or the CLI | Totals by location; the **unattributed** total as the headline; originals with fewer copies than policy; locations near full | Records an event for each observation | n/a |
 | J1.5 | Owner | Confirms, edits or rejects proposed projects | "These 14 folders and 6 job names look like one project: adopt?" with sizes and last activity | Groups bytes into proposed projects; on confirmation, attributes them | confirm |
@@ -530,7 +530,7 @@ Three derived words:
 
 - **Action**: a change Gardener can make, planned from the difference between what policy and claims want and what the
   copies show. The set is small: `fetch` (from the source into a store), `place` (store to cache; for a database, a snapshot restored at the
-  destination), `verify`, `adopt` (a copy found outside the system is given an identity and a store copy), `protect` (an
+  destination), `verify`, `adopt` (a copy found outside the system is given an identity; if it is not already in a store, `protect` then adds the store copy), `protect` (an
   original gains the copies policy requires; for a database, by taking snapshots), `retire` (a copy is earmarked for removal, and removed when its window ends, once another verified copy
   exists or a person has confirmed). Every action is idempotent, checks its preconditions when it runs and not only when
   it was planned, and records events. Larger operations are compositions of these, never new primitives: *move* is
@@ -598,8 +598,14 @@ These add no concept; they are defined so that each is used one way.
   result means.
 - **Workspace**: the location, with a path, where a project's working data lives while it is active or paused.
 - **Budget**: the physical space a project may hold in its workspace. A number, and the site's policy.
-- **Watermark**: a free-space level of a location, high or low. Crossing the high one starts reclaim; reclaim stops at
-  the low one. Numbers, and the site's policy.
+- **Watermark**: a level of the used share of a location's physical capacity, high or low. Crossing the high one starts
+  reclaim; reclaim stops at the low one. Numbers, and the site's policy.
+- **Candidate**: a copy that reclaim could retire, listed with its evidence. A candidate is a suggestion until it passes
+  the guard.
+- **Verified**: a copy whose bytes were read back and matched its asset's identity by a verifier. Rule 12 requires two
+  independent verifiers before a copy is the only reason another may be removed.
+- **Difference**: where what policy and claims want and what the copies show disagree. Actions are planned from
+  differences.
 - **Actor**: anyone or anything that does something in a journey (section 1.3): a person (**owner**, who decides and
   confirms; **researcher**, who does the work, and often the same person), a scheduler, a job, a machine and its operating
   system, an outside source, a notifier channel, an **AI agent**, or Gardener. "AI agent" is always written in full;
@@ -680,7 +686,7 @@ One Rust workspace. The names are proposals **[open]**.
 | Site configuration | Locations and their roles, kinds in use, policies and their numbers, which adapters and how to reach things | One network. **It does not live in this repository** |
 
 State is one SQLite file on the machine that runs the daemon: tables `asset`, `location`, `copy`, `claim`, `relation`,
-`event`, `action`, `project`, `database`. The `copy` table is rebuilt from observation; nobody types into it. A lost state file
+`event`, `action`, `project`, `database`, and `schema_migration`, which is bookkeeping and not a concept. The `copy` table is rebuilt from observation; nobody types into it. A lost state file
 costs the next sweep nothing it cannot rebuild, since stores hold their own manifests, but it costs **history**, and
 history is a purpose of this system, not a by-product: which version a project used, and where its results went. So the
 state file is itself treated as an original and protected as one, and each project's provenance is also written into
@@ -804,7 +810,7 @@ it.
 | Ring | What runs | What can be lost |
 |---|---|---|
 | 0 | The simulated fleet, with faults: a verification that lies, a wrong class, a torn copy | nothing |
-| 1 | The real locations, **read-only**. The build has no `Write` or `Remove` capability. Read-only means *locations*: Gardener's own state is written, and a person's confirmations of projects and classes (J1.5, J1.6) are made from the CLI | nothing, by construction |
+| 1 | The real locations, **read-only**. The build has no `Write` or `Remove` capability. Read-only means no managed or observed folder is changed. The one exception is the probe's own temporary folder, removed afterwards. Gardener's own state is written, and a person's confirmations of projects and classes (J1.5, J1.6) are made from the CLI | nothing, by construction |
 | 2 | Writes of **synthetic assets** that Gardener creates, in scratch folders. Writes only add and never overwrite | nothing real |
 | 3 | Removal of those synthetic assets on the real filesystems, including a filesystem that keeps snapshots | nothing real |
 | 4 | Real data, removal by **quarantine** only: the copy is renamed into a quarantine folder on the same volume. It is reversible at once, and a process that still needs the file fails loudly instead of silently losing it | nothing, while the quarantine is kept |

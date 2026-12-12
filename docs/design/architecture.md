@@ -234,7 +234,7 @@ fixed here, and each interface has one owner story in `traceability.md`.
 |---|---|---|
 | `Observe` | List, size and describe what a location holds, and its capacity | Returns a complete observation or an error, never a partial one (A4, A12). Hashing happens at the location. Capacity reports physical and logical bytes and the filesystem type |
 | `Write` | Stage a file, then commit it by rename | Writes only under a temporary name; commit checks the expected content hash; never overwrites |
-| `Remove` | Remove a copy | Receives a **guard** and checks it itself, at the location: the path is inside the managed root, is not a link, has no process holding it open, was not written recently, and every file matches its manifest |
+| `Remove` | Quarantine a copy, or delete a quarantined copy | Two operations. Each receives a **guard** and checks it itself, at the location: the path is inside the managed root, is not a link, has no process holding it open, was not written recently, and every file matches its manifest. Quarantine renames within the volume; delete is accepted only for a copy already in quarantine. The caps, the off switch and the claims check of rule 13 are enforced in core before either is called, never by the adapter |
 | `Transport` | Choose a route and move bytes between two locations | Reports progress; honours the per-route stream cap; never decides what to move |
 | `Transform` | Encode and decode a stream losslessly | Declares its properties: round-trips exactly, deterministic, needs a job. Decode of encode returns the exact bytes |
 | `Kind` | Recognise candidates, compute identity, supply the guard | Identity is by content. A new kind is a new implementation and nothing else |
@@ -256,7 +256,7 @@ access, runs it from a temporary folder, reads framed output, and leaves nothing
 - **Framing.** Output ends in a trailer holding a count and a checksum. Without a matching trailer the observation is an
   error and the copies are `stale`. Exit status is never consulted.
 - **Protocol versioned.** The daemon refuses a probe whose protocol version differs from its own.
-- **Capability by flag.** It is read-only unless started with the write flag, which the ssh adapter passes only to a step
+- **Capability by flag.** It changes nothing but its own temporary folder, removed afterwards, unless started with the write flag, which the ssh adapter passes only to a step
   holding `Write` or `Remove`.
 - **Structured arguments, never shell strings.** A file name is data; it never passes through a shell.
 - **What it does at the location.** Sampled signatures, full hashes, free space (physical and logical), the open-file
@@ -364,7 +364,7 @@ flowchart LR
 ### 6.1 The state
 
 One SQLite file on the machine that runs the daemon. The tables are the baseline's: `asset`, `location`, `copy`, `claim`,
-`relation`, `event`, `action`, `project`, `database`.
+`relation`, `event`, `action`, `project`, `database`, and `schema_migration`, which is bookkeeping and not a concept.
 
 ```mermaid
 erDiagram
@@ -521,7 +521,7 @@ event. This is what bounds the loss of an early removal to a re-download.
 ```mermaid
 sequenceDiagram
   autonumber
-  participant T as Timer (operating system)
+  participant T as Timer (in the daemon)
   participant D as Daemon
   participant P as Probe at location
   participant S as State file
@@ -730,7 +730,7 @@ flowchart TB
 ```
 
 - **One daemon per site, one state file, one writer.** The CLI is a client except for commands that need no daemon
-  (`check-config`, `plan` against a state file, `sim`).
+  (`check-config`, `sim`).
 - **No host is the default.** The daemon is host-neutral; a site picks a host, and the host's extension packages it. The
   host, never the daemon, starts, restarts and stops it. A scheduler as host needs care, because the scheduler depends on
   Gardener to prepare assets and Gardener's own task must never wait on itself; the conditions are in 9.1.
@@ -850,7 +850,7 @@ assets per site is to be measured from the first site's observation before sizin
 - **Diagnostic output** is structured and carries no secret. It is not the events.
 - **Health.** A canary: a small synthetic asset in a scratch area of each location, taken through the whole chain on
   every sweep; if it fails, nothing else runs.
-- **Dry run everywhere.** `plan` against a state file, `check-config`, and a simulator, so a person sees an effect before it
+- **Dry run everywhere.** `check-config`, the `shadow` and `propose` modes, and a simulator, so a person sees an effect before it
   happens.
 - **Modes.** Each action has a mode: `off`, `shadow`, `propose`, `apply` (section 13).
 
@@ -896,7 +896,7 @@ No safety property depends on someone remembering it. Cheapest layer first.
 |---|---|---|
 | 1. Plan and reclaim properties | Over generated worlds: no `retire` without a verified other copy; planning twice gives one plan; an unobserved location yields no conclusion; no original ends under-copied without a proposal; no step lacks a reason; no reclaim proposal touches a live claim or an under-copied original; no lossy step for an original, or before the summary is verified registered | that the world was observed truthfully |
 | 2. Simulated fleet with faults | The executor and the safety protocol against in-memory locations that can be unreachable, report success for everything, truncate output, flip a bit, fill up, change between plan and run, carry a name that lies, drop a transfer halfway, keep snapshots so a removal frees nothing, crash mid-encode, have a database written while it is snapshotted, or offer a network filesystem to a database | real disks, ssh, clocks |
-| 3. Adapter contract suites | One suite for every `Observe`, `Write`, `Remove`, `Transport`, `Transform` and `Snapshot` implementation. Lossless: decode of encode equals the input, and a corrupt encoding is detected. Snapshot: a restored snapshot passes the engine's integrity check and its row counts match the source | platforms the suite is not run on |
+| 3. Adapter contract suites | Each suite is owned by the first story that implements its trait. One suite for every `Observe`, `Write`, `Remove`, `Transport`, `Transform` and `Snapshot` implementation. Lossless: decode of encode equals the input, and a corrupt encoding is detected. Snapshot: a restored snapshot passes the engine's integrity check and its row counts match the source | platforms the suite is not run on |
 | 4. Real transport in a container | The ssh adapter and the probe over a real `sshd`, with the layer 2 faults applied for real. The host contract: a stop signal mid-step leaves only a staged name, a second instance refuses to start, readiness is false until the state is migrated and locked | the first site's own machines |
 | 5. Scenario tests on an invented network | The lifecycle end to end, driven through the API and again through each surface (a browser test of the dashboard; an MCP client test of the tools, including that no tool confirms or removes), including an archive round trip (archive, destroy the working data, restore, byte-identical), a fleet filled past its watermark yielding a ranked batch, a bundle verifying with coreutils alone, and a database's lifecycle | policy numbers a real site would choose |
 | 6. Site rehearsal | The site's real configuration against a simulated fleet built from a real observation, so the site sees what its policy would do before a byte moves | that the network matches tomorrow |
@@ -927,8 +927,9 @@ Policy, per action and not per script:
    deleted), which sits between `propose` and `apply`. The rollout rings of `baseline.md` section 8 say when each is used.
 2. **Shadow, then propose, then apply.** In `shadow`, Gardener records what it would do and the site compares it with what
    its script did. Every difference is a defect in one of them.
-3. **Read what exists, do not reorganise it.** A store's existing layout and manifests are read as they are; `adopt` brings
-   it into the state without moving a file. Existing projects are adopted by proposal from observation (A8).
+3. **Read what exists, do not reorganise it.** A store's existing layout and manifests are read as they are; `adopt` gives
+   a copy found in a store an identity in the state without moving a file; a copy found elsewhere is adopted the same way and
+   `protect` then adds the store copy. Existing projects are adopted by proposal from observation (A8).
 4. **Shim the old command line** so people and AI agents that know it are not broken. When nobody has called a shim for an
    agreed period, it goes.
 5. **Parity before deletion.** A script is deleted only after its replacement has run in `propose` through real cases, the
@@ -979,6 +980,6 @@ Numbers this design needs and does not invent. They are site policy, supplied by
 after the site, and some need real data: the watermarks per location; each project's budget; the idle period before a
 pause is proposed; the recoverability windows; how much summarised text counts as an acceptable replacement for logs
 (needs a sample of real logs); the number of sweeps that counts as parity; the period before a shim is deleted; the
-`prepare` latency budget; the ring-exit counts of section 13 (7 sweeps, 30 days, 20 copies); the cap on streams per route and on bytes removed per run; how recently a copy must have been
+`prepare` latency budget; the ring-exit counts of section 13 (7 sweeps, 30 days, 20 copies); the cap on streams per route and on bytes removed per run; every new policy key a story's configuration adds (its owner is the site); the algorithm constants carried in each signature, which are not site policy: the sampling block size, the sample count and the display bounds (set in the story that owns the algorithm, and listed here when it does); how recently a copy must have been
 observed for the `prepare` fast path; the interval between sweeps and between scheduled re-verifications; per-client
 limits.
