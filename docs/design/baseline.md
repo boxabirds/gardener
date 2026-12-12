@@ -601,6 +601,8 @@ These add no concept; they are defined so that each is used one way.
   "agent" alone is never used, and Gardener has none (its helper is the probe).
 - **Journey** and **step**: a journey is one end-to-end path through the lifecycle (J1 to J10, section 1.4); a step is one
   line of it, named `Jn.m`. Stories are cut from steps. **Service blueprint** is section 1.4 itself.
+- **Quarantine**: a folder on the same volume as a copy, to which a retired copy is renamed before its final removal. The
+  rename is atomic and reversible until the quarantine is emptied.
 - **Reachability**: whether a location can be observed now. "Online" and "offline" mean this and nothing else (a
   sleeping laptop is offline). They are never used for whether data can be used in place or must be staged first, and
   the model uses no temperature words (hot, cold) for that either: the `store` and `cache` roles carry it.
@@ -779,6 +781,21 @@ safety dependency. The themes are cut from the journeys (section 1.4) at story c
   trustworthy for "used" only once jobs go through `prepare`.
 
 Each step is useful if the next is never built.
+
+### Rollout rings
+
+Real data is exposed one ring at a time, and each ring can lose less than the next. A site does not enter a ring until
+the one before it has run clean. The risk being managed is data loss; platform differences matter only as ways to cause
+it.
+
+| Ring | What runs | What can be lost |
+|---|---|---|
+| 0 | The simulated fleet, with faults: a verification that lies, a wrong class, a torn copy | nothing |
+| 1 | The real locations, **read-only**. The build has no `Write` or `Remove` capability | nothing, by construction |
+| 2 | Writes of **synthetic assets** that Gardener creates, in scratch folders. Writes only add and never overwrite | nothing real |
+| 3 | Removal of those synthetic assets on the real filesystems, including a filesystem that keeps snapshots | nothing real |
+| 4 | Real data, removal by **quarantine** only: the copy is renamed into a quarantine folder on the same volume. It is reversible at once, and a process that still needs the file fails loudly instead of silently losing it | nothing, while the quarantine is kept |
+| 5 | Real data, final removal, only after a quarantine period with no objection | what policy allows |
 
 ## 9. What the first site showed
 

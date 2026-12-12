@@ -453,7 +453,7 @@ Removal is two-stage. `retire` **earmarks** a copy, with the evidence it relied 
 the window ends **and** the evidence still holds, re-checked at that moment, with another verified copy read back. The
 window depends on recoverability: none when another verified copy exists; longer when it is the last copy of
 something regenerable or the source of a lossy step. Lengths are policy. An earmark can be lifted before the window
-ends. Removal ends with a read-back that the bytes are gone and a measurement of the space freed.
+ends. Where a site is in `quarantine` mode (section 13), the copy is renamed into a quarantine folder on the same volume instead of deleted; the rename is atomic and reversible, and a quarantined copy frees no space until the quarantine is emptied. Removal ends with a read-back that the bytes are gone and a measurement of the space freed.
 
 ### 7.6 Approval binding
 
@@ -909,7 +909,8 @@ Sorting them honestly is the first migration job, and most will be in the last g
 Policy, per action and not per script:
 
 1. **One owner per action at any time.** The site's configuration has a `mode` per action: `off`, `shadow`, `propose`,
-   `apply`.
+   `apply`, and for actions that remove bytes also `quarantine` (the copy is renamed into a quarantine folder and not
+   deleted), which sits between `propose` and `apply`. The rollout rings of `baseline.md` section 8 say when each is used.
 2. **Shadow, then propose, then apply.** In `shadow`, Gardener records what it would do and the site compares it with what
    its script did. Every difference is a defect in one of them.
 3. **Read what exists, do not reorganise it.** A store's existing layout and manifests are read as they are; `adopt` brings
