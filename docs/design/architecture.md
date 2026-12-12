@@ -325,7 +325,7 @@ artifacts and checked by hash before each use.
   answer is paths with no I/O. Otherwise `place` starts and `prepare` answers "not yet", with the reason, the progress
   and an estimate from measured link speeds. If this is slower than fetching by hand, Gardener records a fiction.
 - **Concurrency is data:** one writer per location, a cap on parallel streams per route, a cap on bytes removed per run.
-- **Events are the interface:** the notifier, the report, the metrics and the history are views over the event log.
+- **Events are the interface:** the notifier, the report, the metrics and the history are views over the events.
 - **The state file is an original.** It is protected like one.
 
 ## 16. How it is tested

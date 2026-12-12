@@ -42,7 +42,7 @@ The whole model is eleven words, used the same way in code, configuration and do
 | **Claim** | A statement that something needs an asset at a location until a time. Always expires |
 | **Relation** | An edge between assets: derived-from, requires, part-of, uses, produced |
 | **Policy** | A declarative rule over kinds, classes and location roles |
-| **Event** | An append-only record of something observed, proposed, decided or done |
+| **Event** | One thing that happened or was decided, with when, who and the evidence. Never edited or deleted |
 | **Project** | A piece of work that owns claims and the assets it produces, and has a beginning, a pause, and an end |
 | **Database** | Live data with a writer Gardener does not control, such as a SQLite file. It is not an asset: it changes in place and cannot be copied as files, so what Gardener keeps and moves are its *snapshots*, which are assets |
 

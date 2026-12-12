@@ -1,7 +1,7 @@
 # Gardener: traceability matrix
 
-Status: **empty, no story exists yet.** This is a development-process record, not part of Gardener's model. It is not an
-event log: events are runtime facts about assets. This page records which story owns which interface, and which problems
+Status: **empty, no story exists yet.** This is a development-process record, not part of Gardener's model. It is not
+an event: events are runtime facts about assets. This page records which story owns which interface, and which problems
 and baseline sections each story serves, so that the coherence gate in `CLAUDE.md` can be run mechanically.
 
 Rules:
