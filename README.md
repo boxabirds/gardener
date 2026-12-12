@@ -28,9 +28,9 @@ lab (numbers are in the [baseline](docs/design/baseline.md#9-what-the-first-site
 
 Gardener is built against these six. A feature that serves none of them is out of scope.
 
-## The ten words
+## The eleven words
 
-The whole model is ten words, used the same way in code, configuration and documents:
+The whole model is eleven words, used the same way in code, configuration and documents:
 
 | Word | Meaning |
 |---|---|
@@ -44,6 +44,7 @@ The whole model is ten words, used the same way in code, configuration and docum
 | **Policy** | A declarative rule over kinds, classes and location roles |
 | **Event** | An append-only record of something observed, proposed, decided or done |
 | **Project** | A piece of work that owns claims and the assets it produces, and has a beginning, a pause, and an end |
+| **Database** | Live data with a writer Gardener does not control, such as a SQLite file. It is not an asset: it changes in place and cannot be copied as files, so what Gardener keeps and moves are its *snapshots*, which are assets |
 
 ## How it works
 

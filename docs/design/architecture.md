@@ -47,13 +47,19 @@ baseline now; this section is their record, with the reasons.
 2. **Class is by cost of loss: three, not two.** `refetchable` (a download away), `regenerable` (made here, remakeable
    at a cost), `original` (cannot be remade). The baseline's two classes cannot say what to do with finished media or
    intermediate checkpoints. The first site's own data strategy already uses three.
-3. **The catalogue outlives the bytes, and history is durable.** A retired copy and an archived project leave their
+3. **The state outlives the bytes, and history is durable.** A retired copy and an archived project leave their
    record for good. The baseline's "a lost state file costs history, not correctness" no longer holds, because history
    is now a purpose. Each project's provenance is written into its archive bundle, and the state file is treated as an
    original.
 4. **A copy has an encoding and can be earmarked.** An encoding says how the bytes on disk relate to the asset's content
    (raw, or a lossless compression). *Earmarked for removal at T* is a marker on a copy that has been chosen for removal but whose
-   bytes are still there (section 9). Neither adds a concept: both are attributes of a copy.
+   bytes are still there (section 8). Neither adds a concept: both are attributes of a copy.
+5. **An eleventh word: Database** (12 Dec 2026). Live data with a writer Gardener does not control, changed in place, not
+   copyable as files, bound to local disk, verified by the engine, and authoritative in its live form. It is not an asset;
+   its snapshots are (section 19).
+6. **"Catalogue" is "state"; a glossary of terms that are not concepts** (12 Dec 2026). "Catalogue" was a synonym I
+   introduced for the baseline's state. The baseline now defines exhaust, summary, bundle, history, workspace, budget,
+   watermark and provenance once.
 
 ## 4. Rules that decide the shape
 
@@ -68,7 +74,7 @@ baseline now; this section is their record, with the reasons.
    every command, a missing file included.
 5. **Approvals bind to evidence.** An approval names the exact copy and the verification it was given on. If the next
    sweep sees anything different, the approval is void and the proposal is made again.
-6. **The catalogue is separate from storage and outlives it.** (From Rucio's design, `pocs/baby-rucio-poc-1.md`.) Removing
+6. **The state is separate from storage and outlives it.** (From Rucio's design, `pocs/baby-rucio-poc-1.md`.) Removing
    bytes never removes the record of them.
 7. **Structured records are lossless forever; only unstructured exhaust may be lossy.** Provenance, manifests, events and
    declared results are never summarised. The failure to design against is a summary that drops the fact a later "which
@@ -89,19 +95,19 @@ baseline now; this section is their record, with the reasons.
  | PLAN FUNCTION   world + policy + now -> plan        (pure; it never places compute)       |
  | EXECUTOR        re-check, act through capabilities, verify, record; approvals bind        |
  +-------------------------------------------------------------------------------------------+
- | CATALOGUE (outlives bytes): assets, versions, copies, projects, claims,                    |
- |   relations (uses, produced, derived-from, requires), events                              |
- | HISTORY         read model over the catalogue: used, uses, outputs, timeline             |  new
+ | STATE (outlives bytes): assets, versions, copies, projects, claims,                        |
+ |   relations (uses, produced, derived-from, requires, snapshot-of), events                 |
+ | HISTORY         read model over the state: used, uses, outputs, timeline                 |  new
  +-------------------------------------------------------------------------------------------+
- | ADAPTERS  Observe | Write | Remove | Transport | Transform | Kind | Source | Bundle |       |
- |           Scheduler (read side) | Notifier | Store | Clock                                  |
+ | ADAPTERS  Observe | Write | Remove | Snapshot | Transport | Transform | Kind | Source |   |
+ |           Bundle | Scheduler (read side) | Notifier | Store | Clock                       |
  +-------------------------------------------------------------------------------------------+
 ```
 
 ## 6. Project lifecycle
 
 Each transition is a plan step with an approval level. The defaults are proposals, and the first run of any transition at
-a site is `confirm` whatever the policy says (section 8).
+a site is `confirm` whatever the policy says (`baseline.md` section 2, approval level).
 
 | Transition | Trigger | What happens | Default approval |
 |---|---|---|---|
@@ -224,11 +230,14 @@ trait Kind      { fn recognise(&self, o: &Observation) -> Vec<Candidate>;
                   fn identity(&self, files: &Listing) -> ContentId;
                   fn guard(&self, c: &Copy) -> Guard; }
 trait Source    { async fn open(&self, spec: &SourceSpec) -> Result<Reader>; }
+trait Snapshot  { fn engine(&self) -> Engine;                     // runs AT the location, inside the probe
+                  async fn snapshot(&self, db: &DatabaseRef, into: &Staged) -> Result<SnapshotMeta>;   // the engine's own backup facility
+                  async fn check(&self, snapshot: &Path, against: Option<&DatabaseRef>) -> Result<DbChecks>; }   // integrity, row counts
 trait Bundle    { fn write(&self, project: &Project, w: &dyn Write) -> Result<BundleRef>;   // index + contents
                   fn verify(&self, b: &BundleRef, o: &dyn Observe) -> Result<Verified>; }
 trait Scheduler { async fn demands(&self) -> Result<Vec<Demand>>; }                // read side only
 trait Notifier  { async fn propose(&self, p: &Proposal) -> Result<()>; async fn answers(&self) -> Result<Vec<Answer>>; }
-trait Store     { /* the catalogue: append-only where the model says so */ }
+trait Store     { /* the state: append-only where the model says so */ }
 trait Clock     { fn now(&self) -> Time; }
 ```
 
@@ -247,12 +256,12 @@ Full reasoning: `baseline.md` section 7 and `pocs/baby-rucio-poc-1.md`.
 
 | Candidate | Overlap with Gardener | Verdict |
 |---|---|---|
-| **Nomad** | None for seven of the nine concepts. Partial for location (node, host volume) and claim (an allocation holding a volume) | Stays the scheduler. Three seams: its job list becomes claims; `where(asset)` advises its volume constraints; its event stream is an input |
+| **Nomad** | None for seven of the nine original concepts. Partial for location (node, host volume) and claim (an allocation holding a volume) | Stays the scheduler. Three seams: its job list becomes claims; `where(asset)` advises its volume constraints; its event stream is an input |
 | **Rucio** | Strong on most concepts: replica, rule with lifetime and locks, tombstone then reaper, auditor over dumps, approval | **Build small on its concepts** (provisional, POC 1). It delegates transfer to FTS or Globus, has no confirm step or dry run before deletion, checksums are not SHA-256, no pull from a publisher or registry, and costs more to run than one person's lab should carry |
 | **Kubernetes caches** (KServe's local model cache, Fluid) | `place` only | Need Kubernetes; prior art, not candidates |
 
-Borrowed from Rucio: the catalogue separate from storage, an owner with a budget, a time-limited claim, two-stage
-removal, space pressure and least-recently-used order as signals, quarantine before deleting what no catalogue knows,
+Borrowed from Rucio: the state separate from storage, an owner with a budget, a time-limited claim, two-stage
+removal, space pressure and least-recently-used order as signals, quarantine before deleting what the state does not know,
 approval at the moment of commitment. Not borrowed: delegated transfer, a multi-organisation identity model, grid scale,
 a fleet of daemons coordinating through a database.
 
@@ -271,10 +280,12 @@ a fleet of daemons coordinating through a database.
 | `gardener-transport-*` | one per way of moving bytes | core |
 | `gardener-transform-*` | lossless encoders, one per codec | core |
 | `gardener-kind-model`, later `-dataset`, `-image`, `-lake` | one per kind | core |
+| `gardener-kind-database` | the `database-snapshot` kind and the database concept's rules | core |
+| `gardener-engine-sqlite` | the `Snapshot` implementation for SQLite, compiled into the probe | core, proto |
 | `gardener-source-*` | a publisher, a container registry, a local folder | core |
 | `gardener-sched-nomad` | reads the job list for demands; the prestart client | core |
 | `gardener-notify-*` | the first is the daemon's own inbox | core |
-| `gardener-testkit` | the simulated fleet, fault injection, contract suites, generators (section 15) | core |
+| `gardener-testkit` | the simulated fleet, fault injection, contract suites, generators (section 16) | core |
 | `gardener` | daemon, CLI, HTTP API: composition only | everything above |
 
 A CI test fails if `gardener-core`'s dependency tree contains an adapter, a scheduler client, an HTTP client or an ssh
@@ -289,6 +300,9 @@ the daemon's host already has, runs it from a temporary folder, reads framed out
   appliances, a Mac, a storage appliance with no home folder).
 - Sampled signatures, full hashes, free space (physical and logical) and the open-file check are cheap where the bytes
   are.
+- The probe also recognises a database by its file header, observes whether a process has it open for writing, reports
+  the filesystem's type (a network filesystem is a fact the admission rule needs), and, for a database, carries the
+  engine (SQLite's own library) so that a snapshot is taken at the location by the engine's backup facility.
 - **Framing defeats lost exit codes and truncated output.** The output ends in a trailer with a count and a checksum;
   without a matching trailer the observation is an error and the copies are `stale`. Exit status is never consulted.
 - Read-only unless started with the write flag, which the ssh adapter passes only to a step holding `Write` or `Remove`.
@@ -321,10 +335,10 @@ The goal is that no safety property depends on someone remembering it. Cheapest 
 | Layer | What it proves | Cannot prove |
 |---|---|---|
 | 1. Plan and reclaim properties | Over generated worlds: no `retire` without a verified other copy; planning twice gives one plan; an unobserved location yields no conclusion; no original ends under-copied without a proposal; no step lacks a reason; **no reclaim proposal touches an active claim or an under-copied original**; **no lossy step for an original, or before the summary is verified registered** | that the world was observed truthfully |
-| 2. Simulated fleet with faults | The executor and the safety protocol against in-memory locations that can: be unreachable, report success for everything, truncate output, flip a bit, fill up, change between plan and run, carry a name that lies, drop a transfer halfway, **keep snapshots so a removal frees nothing**, **crash mid-encode** | real disks, ssh, clocks |
-| 3. Adapter contract suites | One suite, run against every `Observe`, `Write`, `Remove`, `Transport` and `Transform` implementation. **Lossless: `decode(encode(x)) == x`; a corrupt encoding is detected** | platforms the suite is not run on |
+| 2. Simulated fleet with faults | The executor and the safety protocol against in-memory locations that can: be unreachable, report success for everything, truncate output, flip a bit, fill up, change between plan and run, carry a name that lies, drop a transfer halfway, **keep snapshots so a removal frees nothing**, **crash mid-encode**, **a database written while it is snapshotted**, **a database offered a location on a network filesystem** | real disks, ssh, clocks |
+| 3. Adapter contract suites | One suite, run against every `Observe`, `Write`, `Remove`, `Transport` and `Transform` implementation. **Lossless: `decode(encode(x)) == x`; a corrupt encoding is detected.** **Snapshot: a restored snapshot passes the engine's integrity check and its row counts match the source** | platforms the suite is not run on |
 | 4. Real transport in a container | The ssh adapter and the probe over a real `sshd`, with the layer-2 faults applied for real | the first site's own hosts |
-| 5. Scenario tests on an invented network | The lifecycle end to end: a project is declared, provisioned, paused, finished, archived, restored. **An archive round trip: archive, destroy the working data, restore, byte-identical.** **A fleet filled past its watermark yields a ranked batch.** **Every produced asset has a recorded producer or is explicitly unattributed.** **A bundle verifies with coreutils alone** | policy numbers a real site would choose |
+| 5. Scenario tests on an invented network | The lifecycle end to end: a project is declared, provisioned, paused, finished, archived, restored. **An archive round trip: archive, destroy the working data, restore, byte-identical.** **A fleet filled past its watermark yields a ranked batch.** **Every produced asset has a recorded producer or is explicitly unattributed.** **A bundle verifies with coreutils alone.** **A database's lifecycle: a final snapshot is only proposed with the writer stopped, and the live database is earmarked only after the bundle verifies** | policy numbers a real site would choose |
 | 6. Site rehearsal | The site's real configuration against a simulated fleet built from a real observation, so the site sees what its policy would do before a byte moves | that the network matches tomorrow |
 | 7. Canary | A small synthetic asset in a scratch area of each location, taken through the whole chain on every sweep; if it fails, nothing else runs | nothing: it checks the other six |
 
@@ -356,7 +370,7 @@ Per action, not per script:
 2. **Shadow, then propose, then apply.** In `shadow`, Gardener records what it would do and the site compares it with
    what the script did; every difference is a defect in one of them.
 3. **Read what exists, do not reorganise it.** The store's existing layout and manifests are read as they are; `adopt`
-   brings an existing store into the catalogue without moving a file. Existing projects are adopted by proposal from
+   brings an existing store into the state without moving a file. Existing projects are adopted by proposal from
    observation (rule 8), never by asking for a declaration first.
 4. **Shim the old command line** so people and agents that know it are not broken. When nobody has called a shim for an
    agreed period, it goes.
@@ -377,17 +391,49 @@ section lists the themes and what each needs, so that the stories can be cut wit
 | Theme | Delivers | Needs |
 |---|---|---|
 | Foundations | workspace, CI, the dependency-rule test, the testkit skeleton, core data, the configuration schema and `check-config`, the example network | nothing |
-| Observe and attribute | local and ssh locations, the probe, the model kind reading the existing manifests, the sweep, the report (**including the unattributed total and physical against logical bytes**), metrics, the catalogue and its state file, proposed projects | Foundations |
+| Observe and attribute | local and ssh locations, the probe, the model kind reading the existing manifests, the sweep, the report (**including the unattributed total and physical against logical bytes**), metrics, the state file, proposed projects | Foundations |
 | Protect | `Write`, the staged-commit protocol, `Transport` (relay), `adopt`, class declaration, `protect`, first-run-is-confirm, the inbox notifier, approvals bound to evidence | Observe and attribute |
 | Reclaim and archive | `Remove` and `Guard`, `retire` with its recoverability window, watermarks and ranked batches, the freed-space check, the bundle and its verifier, `finished to archived` | Protect |
 | Provision and prepare | the publisher source, `fetch`, `place`, scheduled re-verify, claims and expiry, `prepare` and `release` with the fast path, the daemon API and CLI client, the scheduler adapter, direct transport | Protect |
 | History | the read model and its queries | Observe and attribute for what has been seen; Provision and prepare for "used" to be trustworthy |
 | Transforms | encodings while copying, then the `summarise` disposition and the summary job request | Reclaim and archive |
+| Databases | the database concept, the `database-snapshot` kind, snapshots through the engine's backup facility, `protect` and `place` for databases, writer-stopped proposals, the network-filesystem refusal | Protect (snapshots are assets, so copying, verifying and placing are Protect's) |
 | More kinds | dataset, image, lake asset, one each | Protect |
 
 Transforms in place (rewriting a copy where it sits) are not a theme: they are built only if a site asks.
 
-## 19. Open questions and numbers
+## 19. Databases
+
+Definition and the six differences from an asset: `baseline.md` section 2, Databases. This section is how they are
+handled. SQLite is the first engine because the first site has several; others are later `Snapshot` implementations.
+
+| Step | What happens |
+|---|---|
+| **Observe** | The probe recognises a database by its file header, reports whether a process holds it open for writing, and reports the location's filesystem type. A database is `tracked` once it belongs to a project; until then it is `unattributed`, like any bytes |
+| **Admit** | A location on a network filesystem is refused for a database. The refusal is an admission rule over an observed fact, so it holds even if configuration is wrong |
+| **Snapshot** | `Snapshot::snapshot` runs at the location, inside the probe, through the engine's own backup facility, into a staged name. It is the only way Gardener copies a database. The result is a `database-snapshot` asset related to the database by `snapshot-of`, with its content hash |
+| **Verify** | The engine's integrity check, row counts equal to the source's at the instant of the snapshot, and the content hash, all after the snapshot has been read back at its destination |
+| **Place and protect** | A snapshot is placed and protected like any asset. How often snapshots are taken, how many are kept and where are policy |
+| **Restore** | `place` of a database at another location restores a snapshot there and verifies it. It never moves live files |
+| **Archive or move** | The final snapshot needs the writer stopped. Gardener **proposes** the stop, with the evidence (who holds the file open), and a person or the scheduler does it. The live database is earmarked only after the bundle has verified, and only on `confirm` |
+
+**Class.** By cost of loss, like anything else. A database a job can rebuild from other assets is `regenerable` and has a
+`derived-from` relation to them (and `requires` to the code that rebuilds it). A database that holds the only copy of
+something is an `original`, and its snapshots must satisfy the copies policy requires.
+
+**Direction of truth.** For an asset the store is authoritative and caches are copies. Here the live database is
+authoritative and snapshots in a store are the copies. Reclaim therefore never treats the live database as a cache copy,
+and never earmarks a snapshot that is the last one of a state policy requires.
+
+Worked example, generic: an analytics database written by a collector's ingest from a lake. It is a database, in a
+project, class `regenerable` (it can be rebuilt from the lake, an `original`, at a cost), on a local filesystem. Protection:
+snapshots to a location with enough durability, a count that is the site's policy. At the project's end: a proposal to
+stop the collector, a final snapshot, the bundle, and only then an earmark on the live file.
+
+Not covered: lakes and bare git repositories share the shape (live, one writer, a consistent snapshot needed). Whether
+they share this concept is open (`baseline.md` section 10).
+
+## 20. Open questions and numbers
 
 Questions:
 
@@ -399,6 +445,8 @@ Questions:
 - **What a person sees and how they answer:** the channel, and what makes a proposal decidable in one reading.
 - **How a job file declares assets and its project** so that it stays readable and portable.
 - **Relations in retirement:** may a base model go while its fine-tune stays?
+- **Databases:** whether lakes and bare git repositories share the concept; how the engine of a database is told apart
+  beyond the file header (SQLite first); and how snapshot cadence is expressed in policy.
 - The rest of `baseline.md` section 10 stands.
 
 Numbers this design needs and does not invent. They are site policy, supplied by the owner or the session that looks

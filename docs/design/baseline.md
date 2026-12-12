@@ -3,7 +3,8 @@
 Status: baseline, written before any code. It fixes the vocabulary and the boundaries. Everything marked **[open]** is a
 question for the people building it, not a decision. Amended 11 Dec 2026 (owner approved): a tenth word, **project**;
 three classes by cost of loss; durable history; encodings and earmarked copies; reclaim under pressure; the order of work
-moved to story creation. `architecture.md` is the proposal for how it is built.
+moved to story creation. Amended 12 Dec 2026 (owner approved): an eleventh word, **database**; "catalogue" replaced by
+"state"; a glossary of terms that are not concepts. `architecture.md` is the proposal for how it is built.
 
 ## 1. What Gardener is for
 
@@ -29,27 +30,28 @@ The problems it is built against are listed in `architecture.md` section 1; ever
 
 ## 2. Concepts
 
-These ten words are the whole model. Code, configuration, the API and the documentation use them and no synonyms.
+These eleven words are the whole model. Code, configuration, the API and the documentation use them and no synonyms.
 
 | Concept | Meaning |
 |---|---|
 | **Asset** | A named, versioned, immutable thing with a content identity: `kind`, `name@version`, size, checksums, provenance. A changed asset is a new version, never an overwrite |
-| **Kind** | A type of asset: model, dataset, container image, lake asset, and others later. A kind defines how identity is computed, how an asset is fetched and verified, and how a copy is recognised at a location |
+| **Kind** | A type of asset: model, dataset, container image, lake asset, database snapshot, and others later. A kind defines how identity is computed, how an asset is fetched and verified, and how a copy is recognised at a location |
 | **Class** | What losing an asset would cost. `refetchable`: it came from a public source and its provenance says where. `regenerable`: it was made here and can be made again at a cost (finished media, intermediate checkpoints). `original`: it was made here and cannot be made again. Class drives protection, never convenience |
 | **Location** | A place that can hold copies, with a role: `store` (authoritative and durable), `cache` (a working copy next to compute), `registry`, `offsite`. A location has capacity (physical and logical bytes), watermarks, a reachability, and transfer rules (for example: one writer at a time) |
 | **Copy** | One asset at one location and path, as last observed: first seen, last verified, last written, last read, its encoding, and whether it is earmarked for removal |
 | **Claim** | A statement that a consumer needs an asset at a location, from a time until a time or until a job ends. A claim always expires and always belongs to a project. Claims come from a scheduler's jobs, from a person, or from a schedule |
-| **Relation** | An edge between assets: `derived-from` (a fine-tune, a quantised copy or a summary and its source; an edge is flagged `lossy` when the source cannot be recovered from the result), `requires` (a pack and its draft model, an image and its base), `part-of` (a shard and its dataset), `uses` and `produced` (a project and an asset, with times) |
+| **Relation** | An edge between assets: `derived-from` (a fine-tune, a quantised copy or a summary and its source; an edge is flagged `lossy` when the source cannot be recovered from the result), `requires` (a pack and its draft model, an image and its base), `part-of` (a shard and its dataset), `uses` and `produced` (a project and an asset, with times), `snapshot-of` (a database snapshot and its database) |
 | **Policy** | A declarative rule over kinds, classes and location roles. Examples: an original has a verified copy in a store and one offsite; a cache copy with no claim and no read for N days is proposed for retirement; nothing is ever deleted from a store |
 | **Event** | An append-only record of something observed, proposed, decided or done. Events are the audit trail, the interface for notifications, and the source of history |
 | **Project** | The holder of claims and the owner of produced assets: a piece of work that has a beginning, may pause, and ends. A project has a state (`declared`, `active`, `paused`, `finished`, `archived`), a workspace (a location and a budget), and a template: what it needs, what it produces, and a disposition for each kind of output. Bytes that belong to no adopted project belong to the built-in `unattributed` project. A project is first **proposed from observation** and confirmed by a person; nobody is asked to declare one in advance |
+| **Database** | Live data that changes in place and has a writer Gardener does not control: a SQLite file with its write-ahead log, and other engines later. It is **not an asset**: an asset is immutable and identified by its content, and a database is neither. What Gardener keeps, verifies, places and archives are its **snapshots**, which are assets of kind `database-snapshot` related to the database by `snapshot-of`. A database belongs to a project, has a class like anything else, and its live instance is authoritative: its snapshots are the copies (`Databases`, below) |
 
 Three derived words:
 
 - **Action**: a change Gardener can make, planned from the difference between what policy and claims want and what the
-  copies show. The set is small: `fetch` (from the source into a store), `place` (store to cache), `verify`, `adopt` (a
-  copy found outside the system is given an identity and a store copy), `protect` (an original gains the copies policy
-  requires), `retire` (a copy is earmarked for removal, and removed when its window ends, once another verified copy
+  copies show. The set is small: `fetch` (from the source into a store), `place` (store to cache; for a database, a snapshot restored at the
+  destination), `verify`, `adopt` (a copy found outside the system is given an identity and a store copy), `protect` (an
+  original gains the copies policy requires; for a database, by taking snapshots), `retire` (a copy is earmarked for removal, and removed when its window ends, once another verified copy
   exists or a person has confirmed). Every action is idempotent, checks its preconditions when it runs and not only when
   it was planned, and records events. Larger operations are compositions of these, never new primitives: *move* is
   `place`, `verify`, `retire`; *archive* is the project's bundle written and verified, then `retire` of its working data
@@ -70,6 +72,54 @@ needs a job and is never done for an original.
 
 Two rules follow, and they decide what may be summarised: **structured records are lossless forever** (provenance,
 manifests, events, declared results), and **only unstructured exhaust may be lossy**.
+
+### Databases
+
+A database differs from an asset in six ways, each seen at the first site:
+
+1. **It changes in place.** An asset never does. A database is written continuously by a service.
+2. **Its writer is outside Gardener's control.** Gardener can observe, and can propose that the writer be stopped; it
+   never stops one.
+3. **It cannot be copied as files.** The data file and its write-ahead log are one state, so a file copy of a live
+   database can be torn. A copy is made with the engine's own backup facility.
+4. **It has placement limits.** Some engines cannot run on a network filesystem. A location whose filesystem is a network
+   filesystem (an observed fact, not a declaration) is refused for a database.
+5. **Verification differs.** A snapshot is checked by the engine's integrity check and by row counts against the
+   source, as well as by its content hash.
+6. **The direction of truth is reversed.** For an asset the store is authoritative and caches are copies. For a
+   database the live instance is authoritative and the snapshots in a store are the copies.
+
+Rules that follow:
+
+- Gardener never moves a live database, and never copies its files directly.
+- `protect` for a database takes **snapshots** through the engine's backup facility and places them like any asset.
+  `place` of a database at another location is a snapshot restored there.
+- Archiving or moving a live database needs its writer stopped for the final snapshot. Gardener **proposes** this, and a
+  person or the scheduler does it.
+- Class is by cost of loss like anything else: a database that can be rebuilt from other assets by a job is
+  `regenerable`, with a `derived-from` relation to its sources.
+
+Whether lakes and bare git repositories (also live, with one writer) share this concept is open (section 10).
+
+### Terms used here that are not concepts
+
+These add no concept; they are defined so that each is used one way.
+
+- **Provenance**: for an asset, where it came from; for a project, which assets it used and produced, and when.
+- **Exhaust**: the unstructured output of a project that is not a declared result: logs, intermediate files, scratch.
+  Only exhaust may be lossy.
+- **Summary**: a derived asset that stands for a source in less space, made by a job. Its relation to the source is
+  flagged `lossy`.
+- **Bundle**: the self-describing record of a finished project, written to a store: a manifest of every file with its
+  checksum and encoding, the project's provenance, its declared results, and optionally a summary. It can be read and
+  verified without Gardener.
+- **History**: what can be asked of events and relations: which assets a project used and when, what it produced and
+  where it is now, and a timeline of its transitions. Answers are where, which version, when and who; never what a
+  result means.
+- **Workspace**: the location, with a path, where a project's working data lives while it is active or paused.
+- **Budget**: the physical space a project may hold in its workspace. A number, and the site's policy.
+- **Watermark**: a free-space level of a location, high or low. Crossing the high one starts reclaim; reclaim stops at
+  the low one. Numbers, and the site's policy.
 
 ### States a copy can be in
 
@@ -130,7 +180,7 @@ One Rust workspace. The names are proposals **[open]**.
 | Site configuration | Locations and their roles, kinds in use, policies and their numbers, which adapters and how to reach things | One network. **It does not live in this repository** |
 
 State is one SQLite file on the machine that runs the daemon: tables `asset`, `location`, `copy`, `claim`, `relation`,
-`event`, `action`, `project`. The `copy` table is rebuilt from observation; nobody types into it. A lost state file
+`event`, `action`, `project`, `database`. The `copy` table is rebuilt from observation; nobody types into it. A lost state file
 costs the next sweep nothing it cannot rebuild, since stores hold their own manifests, but it costs **history**, and
 history is a purpose of this system, not a by-product: which version a project used, and where its results went. So the
 state file is itself treated as an original and protected as one, and each project's provenance is also written into
@@ -150,8 +200,8 @@ Design rules that follow from the first site's failures:
 5. **Gardener holds no secrets** and stores no credentials. It uses the access the host running it already has.
 6. **No numbers in code.** Periods, thresholds, watermarks, budgets and copy counts are policy, set in the site's
    configuration.
-7. **The catalogue is separate from the bytes and outlives them.** Removing bytes never removes the record of them: a
-   retired copy and an archived project stay in the catalogue for good.
+7. **The state is separate from the bytes and outlives them.** Removing bytes never removes the record of them: a
+   retired copy and an archived project stay in the state for good.
 8. **Removal is two-stage.** A copy is earmarked first and removed when its window ends, if the evidence still holds.
    The window depends on whether the removal is recoverable (another verified copy exists), not on which action it is:
    none when it is, longer when it is the last copy of something regenerable or the source of a lossy step.
@@ -168,6 +218,7 @@ Design rules that follow from the first site's failures:
 | dataset | name and version; manifest | from its source, or registered as an original | `part-of` for shards |
 | container image | registry, repository, digest | from a registry | a registry is a location role; nodes' image caches are caches. Images built on site are originals unless their build is reproducible from a pinned source **[open]** |
 | lake asset | defined by the lake's own record format | never fetched: produced by jobs | append-only and usually single-writer. Gardener observes and protects; it does not move or retire these without a kind-specific policy **[open]** |
+| database snapshot | the content hash of the snapshot file, plus the engine's integrity check and row counts | never fetched: produced by `protect` from a database, through the engine's backup facility | `snapshot-of` its database. Immutable like any asset; the database it came from is not an asset (section 2, Databases) |
 
 A new kind is a new implementation of the `Kind` trait and nothing else.
 
@@ -259,6 +310,8 @@ names and paths are deliberately absent, as everywhere in this repository.
   claims) group bytes into a project, and how wrong guesses are undone.
 - A job's save step (results back to a share): a produced asset belonging to a project, or a file the job owns?
 - Which dispositions beyond `keep`, `archive`, `summarise` and `discard` a site will need.
+- Do lakes and bare git repositories share the concept of a database (live, one writer, a consistent snapshot needed), or
+  stay kinds of their own? Decide when the lake kind is designed, not before.
 - Several sites, or one site with a slow link to an offsite location: out of scope until one site works.
 
 ## 11. Separation of concerns
