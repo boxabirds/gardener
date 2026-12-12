@@ -825,6 +825,7 @@ The rule: **this repository works in concepts. A real network is one configurati
 | The measurements Gardener makes of itself and the lab (what they are called, what they count) | Gardener (`gardener-core`) | the monitoring system. Core knows no format and no endpoint |
 | Rendering and serving those measurements for one monitoring system (an endpoint and a format) | an **extension** of Gardener, one per system (`gardener-metrics-*`) | core, and every other extension |
 | Keeping Gardener running: starting it, restarting it, where it runs | the **host**: a service manager, a scheduler or an operator, through the host contract (`architecture.md` section 9.1) | Gardener. It provides the contract and assumes no particular host |
+| Packaging Gardener for a host (files and a one-time apply) | a **host extension** (`gardener-host-*`), deployment tooling beside the daemon | the daemon, which never manages itself |
 | What a model is good for, benchmarks, which engine reads which file format | whoever runs those workloads | Gardener. A model is bytes with an identity and relations |
 | Backups as a whole | the site | Gardener, except the one promise that an original has the copies its policy requires |
 
@@ -837,15 +838,15 @@ scheduler, no monitoring system and no orchestrator. Everything else is added ar
 |---|---|---|
 | **Adapter** (an extension that Gardener reads from or acts through) | One outside system behind one trait in core | a location over ssh, a model publisher, a scheduler's job list, a notifier channel |
 | **Output extension** | Renders what Gardener already knows for an outside system, and takes nothing from it | metrics for a monitoring system |
-| **Host** | Keeps the process running; supplies its placement and its access | a system unit, a Nomad job, a Kubernetes deployment |
+| **Host extension** | Packages the daemon for one host: renders the host's own files (a unit, a job, manifests) from the site's configuration, checks them against the host contract, and may apply them once. It runs beside the daemon, never inside it, and never supervises it | systemd, Nomad, Kubernetes |
 
 Rules: an extension is optional and chosen by the site's configuration; adding one never changes core; core never names
 the system it serves; a monitoring system is never an input to a decision (a removal rests on what Gardener read back,
-not on what a metric said). A host is not code: it is a packaging of the same daemon, and a site may use any one.
+not on what a metric said). The **host** is where Gardener runs and is the only thing that starts, restarts and stops it; no host is the default, and a site uses any one.
 
 A single outside system can stand in more than one relationship, and each is separate. **Nomad**, for example, is the
 **scheduler** (an adapter reading its job list, and a preparation step that calls `prepare`) and may be the **host** (a job
-that runs the daemon). Those are two pieces, in two places, that do not know about each other.
+that runs the daemon, packaged by a host extension). Those are two pieces, in two places, that do not know about each other.
 
 ### The contract with a scheduler
 

@@ -217,6 +217,7 @@ flowchart LR
 | Scheduler adapters | Read the job list for demands; the preparation-step client | The mapping from a scheduler's jobs to claims | `gardener-sched-*` |
 | Measurements and health | The named measurements of the system and its health, derived from the state and events; no format, no endpoint | The measurement names, kinds and labels | core |
 | Metrics extensions | Render the measurements in one monitoring system's format and serve them on a configured endpoint | The format and the endpoint | `gardener-metrics-*` (the first is `gardener-metrics-prometheus`) |
+| Host extensions | Render a host's own files from the site's configuration, check them against the host contract, optionally apply them once. Deployment tooling: never in the daemon, never a supervisor | The mapping from configuration to one host's files | `gardener-host-*` (systemd, Nomad, Kubernetes) |
 | Notifiers | Put a proposal in front of a person and take the answer; the first is the daemon's own inbox | Delivery | `gardener-notify-*` |
 | Test kit | The simulated fleet, fault injection, contract suites, generators | Test infrastructure | `gardener-testkit` |
 | Daemon and CLI | Composition only: wires the above from configuration | Nothing else | `gardener` |
@@ -240,6 +241,7 @@ fixed here, and each interface has one owner story in `traceability.md`.
 | `Scheduler` (read side) | List the demands a scheduler's jobs imply | Read only. The write side (`prepare`, `release`, `where`) is the daemon's own API |
 | `Notifier` | Deliver a proposal, return answers | An answer is authenticated as a person's (section 10.2); a missing answer means do nothing |
 | `StateStore` | Persist the state | One writer; event and state change in one transaction; events are never updated or deleted. Named to avoid clashing with the location role `store` |
+| `HostTarget` (deployment tooling) | Render, check and optionally apply the files that run the daemon under one host | Output satisfies the host contract (9.1). `apply` uses the access of the person running it and stores nothing. It is not part of the daemon |
 | `Clock` | The current time | The only source of time in the system (A10) |
 
 ### 5.4 The probe
@@ -305,7 +307,12 @@ flowchart LR
     LS["gardener-location-ssh"]
     NT["gardener-notify-*"]
   end
-  subgraph Hosts["Hosts (packaging, not code)"]
+  subgraph HostExt["Host extensions (deployment tooling)"]
+    HS["gardener-host-systemd"]
+    HN["gardener-host-nomad"]
+    HK["gardener-host-kubernetes"]
+  end
+  subgraph Hosts["Hosts (run and restart the daemon)"]
     SD["System unit"]
     NJ["Nomad job"]
     K8["Kubernetes deployment"]
@@ -320,6 +327,9 @@ flowchart LR
   DAEMON --> MP
   SN -- "reads job list, prepare client" --> NOMAD
   PROM -- "scrapes" --> MP
+  HS -- "renders" --> SD
+  HN -- "renders, applies once" --> NJ
+  HK -- "renders" --> K8
   SD -- "runs and restarts" --> DAEMON
   NJ -- "runs and restarts" --> DAEMON
   K8 -- "runs and restarts" --> DAEMON
@@ -329,9 +339,10 @@ flowchart LR
 | Outside system | Relationship | Where it lives | Direction |
 |---|---|---|---|
 | **Nomad** as the scheduler | Reads the job list to make claims; the preparation step calls `prepare`; its event stream is an input | `gardener-sched-nomad`, an adapter behind `Scheduler` | Gardener reads; the job calls Gardener |
-| **Nomad** as the host | Runs and restarts the daemon, places it on the controller | A job file in the deployment examples, per the host contract (section 9.1). No crate | Nomad controls the process; Gardener never calls Nomad for this |
-| **Kubernetes** | The same two roles, as an operator and an init container | An adapter crate and a deployment manifest | As above |
+| **Nomad** as the host | Runs and restarts the daemon, places it on the controller | `gardener-host-nomad` renders and checks the job file against the host contract (9.1) and may submit it once. Nomad then owns the process | Nomad controls the process. The daemon never calls Nomad to manage itself, and the extension is not running while the daemon runs |
+| **Kubernetes** | The same two roles: a scheduler adapter, and a host extension that renders the manifests. A reconciling operator is possible later and is a separate story | `gardener-sched-kubernetes`, `gardener-host-kubernetes` | As above |
 | **Prometheus** | Scrapes the measurements | `gardener-metrics-prometheus`, an output extension | Prometheus pulls; Gardener takes nothing from it |
+| **systemd** | The host on a plain machine | `gardener-host-systemd` renders the unit | As the Nomad host |
 | **Alertmanager and dashboards** | Alert rules and dashboards over the metrics | The site's repository. Example rules for the invented network ship in the deployment examples | Not Gardener's |
 
 - **Composition.** Extensions are crates linked into the daemon at build time and enabled by the site's configuration;
@@ -707,10 +718,9 @@ flowchart TB
 
 - **One daemon per site, one state file, one writer.** The CLI is a client except for commands that need no daemon
   (`check-config`, `plan` against a state file, `sim`).
-- **The default host is a service unit on the controller.** The scheduler will depend on Gardener to prepare assets, so a
-  Gardener that is a scheduler job needs the scheduler to start it, and its own jobs must never wait on itself. A
-  scheduler's job also sees only what its driver gives it, and Gardener needs the controller's access. A scheduler *may*
-  host it (9.1) if those conditions hold.
+- **No host is the default.** The daemon is host-neutral; a site picks a host, and the host's extension packages it. The
+  host, never the daemon, starts, restarts and stops it. A scheduler as host needs care, because the scheduler depends on
+  Gardener to prepare assets and Gardener's own task must never wait on itself; the conditions are in 9.1.
 - **The probe is transient.** Nothing resident on a machine, nothing installed, no sudo.
 - **Hosting.** The same daemon runs under any of three hosts (`baseline.md` section 7): a system unit, a scheduler's job, or
   an operator on Kubernetes. Nothing in core assumes which. What every host gets is the contract in 9.1.
@@ -719,7 +729,7 @@ flowchart TB
 
 ### 9.1 The host contract
 
-What Gardener provides to any host, and what it asks of one. A host is a packaging of the daemon, not code in it.
+What Gardener provides to any host, and what it asks of one. A host extension (5.7) generates files that satisfy it; the daemon contains no host code.
 
 | Gardener provides | A host provides |
 |---|---|
@@ -734,8 +744,8 @@ What Gardener provides to any host, and what it asks of one. A host is a packagi
 daemon needs; makes **no `prepare` call** for itself and has no dependency on one; has a persistent state directory; and
 has its placement constrained to that one machine. Its restart behaviour, its drain behaviour and how it stops a task
 must be checked against the version in use **[open]**, because the guard in 6.1 is what keeps a misbehaving overlap from
-corrupting the state. The job file is an example in the deployment examples for the invented network, and the site's real
-one lives in the site's repository.
+corrupting the state. `gardener-host-nomad` renders the job file and checks these conditions; its example is for the invented network, and the site's real
+one lives in the site's repository. The extension is built only after the behaviour above is checked.
 
 ## 10. Non-functional requirements
 
@@ -923,7 +933,7 @@ Questions:
 - **Client authentication** for remote clients, and **how an answer is tied to a person** (section 10.2).
 - **Encryption at rest** for bundles and the state file: per store, by policy?
 - **Whether a job whose `prepare` cannot reach the daemon** waits, fails or proceeds.
-- **Hosting by a scheduler.** Whether the site hosts the daemon under its scheduler or as a service unit (9.1), and the scheduler's behaviour on restart, drain and stop for the version in use.
+- **Hosting by a scheduler.** The scheduler's behaviour on restart, drain and stop for the version in use, which the Nomad host extension must check before it is built (9.1).
 - **The dashboard and the MCP server:** how a person and an AI agent authenticate; which tools and pages are in the first release; whether the MCP server needs an HTTP transport as well as standard input and output.
 - **Which platforms the probe must run on:** a fact about the first site, to be asked of the session that looks after it.
 - **The size of the state at the first site:** the number of files per location and of assets, and the event table's

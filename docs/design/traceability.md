@@ -50,3 +50,4 @@ is created. An interface with no owner when a story needs it means the story is 
 | the measurements (names, kinds, labels) | schema | architecture 10.5 | |
 | the metrics extension's endpoint | API | architecture 5.7, 10.5 | |
 | the host contract (liveness, readiness, stop, instance guard) | protocol | architecture 9.1 | |
+| `HostTarget` (render, check, apply) | trait | architecture 5.3, 5.7 | |
