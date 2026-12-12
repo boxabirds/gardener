@@ -219,6 +219,9 @@ flowchart LR
 | Metrics extensions | Render the measurements in one monitoring system's format and serve them on a configured endpoint | The format and the endpoint | `gardener-metrics-*` (the first is `gardener-metrics-prometheus`) |
 | Host extensions | Render a host's own files from the site's configuration, check them against the host contract, optionally apply them once. Deployment tooling: never in the daemon, never a supervisor | The mapping from configuration to one host's files | `gardener-host-*` (systemd, Nomad, Kubernetes) |
 | Notifiers | Put a proposal in front of a person and take the answer; the first is the daemon's own inbox | Delivery | `gardener-notify-*` |
+| Identity | The hash and signature algorithms of 6.2 | The identity schemes | `gardener-identity` |
+| Sweep and report | The sweep runner, and the report read model | The sweep and the report | `gardener-sweep`, `gardener-report` |
+| Build checks | The read-only build check and the dependency check (5.6), run in CI | The checks | `xtask`, `gardener-ring0-tests` |
 | Test kit | The simulated fleet, fault injection, contract suites, generators | Test infrastructure | `gardener-testkit` |
 | Daemon and CLI | Composition only: wires the above from configuration | Nothing else | `gardener` |
 
