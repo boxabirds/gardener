@@ -709,6 +709,14 @@ Design rules that follow from the first site's failures:
    later question needs is the failure to design against.
 10. **Observation over declaration applies to projects too.** They are proposed from what is seen and confirmed by a
     person.
+11. **Class `refetchable` is evidenced, not declared.** An asset is `refetchable` only when its bytes match the
+    publisher's published checksums, where the publisher gives them. Otherwise it stays unclassified and is treated as
+    if it were an `original`.
+12. **Two independent verifiers agree before any removal.** The probe's own hash, and a separate run of the host's own
+    checksum tool over the copy that remains. A defect in one cannot produce a false "verified" alone.
+13. **Removal is bounded by what can be lost, at first.** Originals are never removed. Only `refetchable` copies may be,
+    through quarantine, with a small cap on bytes and removals per run, one setting that turns it all off, and claims
+    supplied by holds a person sets or by a scheduler's job list. Later releases widen this by amending this rule.
 
 ## 5. Kinds, first cut
 
@@ -801,6 +809,8 @@ it.
 | 3 | Removal of those synthetic assets on the real filesystems, including a filesystem that keeps snapshots | nothing real |
 | 4 | Real data, removal by **quarantine** only: the copy is renamed into a quarantine folder on the same volume. It is reversible at once, and a process that still needs the file fails loudly instead of silently losing it | nothing, while the quarantine is kept |
 | 5 | Real data, final removal, only after a quarantine period with no objection | what policy allows |
+
+The exit criteria of each ring, and the owner's starting values for their counts, are in `architecture.md` section 13.
 
 ## 9. What the first site showed
 

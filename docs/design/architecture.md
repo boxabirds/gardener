@@ -455,7 +455,7 @@ Removal is two-stage. `retire` **earmarks** a copy, with the evidence it relied 
 the window ends **and** the evidence still holds, re-checked at that moment, with another verified copy read back. The
 window depends on recoverability: none when another verified copy exists; longer when it is the last copy of
 something regenerable or the source of a lossy step. Lengths are policy. An earmark can be lifted before the window
-ends. Where a site is in `quarantine` mode (section 13), the copy is renamed into a quarantine folder on the same volume instead of deleted; the rename is atomic and reversible, and a quarantined copy frees no space until the quarantine is emptied. Removal ends with a read-back that the bytes are gone and a measurement of the space freed.
+ends. A removal needs two independent verifiers to agree (the probe's hash, and the host's own checksum tool run separately over the copy that remains), and, in the first releases, applies only to `refetchable` copies (7.12). Where a site is in `quarantine` mode (section 13), the copy is renamed into a quarantine folder on the same volume instead of deleted; the rename is atomic and reversible, and a quarantined copy frees no space until the quarantine is emptied. Removal ends with a read-back that the bytes are gone and a measurement of the space freed.
 
 ### 7.6 Approval binding
 
@@ -502,6 +502,14 @@ dies without releasing is covered by expiry. An estimate that is wrong is a defe
 One writer per location; a cap on parallel streams per route; a cap on bytes removed per run; large files use parallel
 streams. Routes prefer a direct path between two locations when both can reach each other, and relay through the daemon's
 host otherwise. The caps are policy.
+
+### 7.12 Evidence that a copy is refetchable
+
+A copy is classed `refetchable` only when its bytes match what the publisher publishes. For a file, its hash equals the
+publisher's published checksum for that revision; for an asset of several files, every file does. Where a publisher gives
+no checksum, the asset is not `refetchable`: it stays unclassified and is protected as if it were an `original`. The
+comparison is made against the source named in the asset's provenance, and the result and its source are recorded as an
+event. This is what bounds the loss of an early removal to a re-download.
 
 ## 8. Runtime views
 
@@ -763,6 +771,7 @@ first site (section 14).
 | An original never has fewer copies than policy requires without the report saying so | 7.1 | layer 1, 5 |
 | A lost or lying machine cannot cause a removal | A4, A12, 7.2 | layer 2 |
 | A database is never copied as files | 7.9 | layer 2, 3, 5 |
+| A copy is classed `refetchable` only on evidence, and a removal needs two independent verifiers | 7.5, 7.12 | layer 1, 2, 3 |
 | History survives the bytes and the state file | A6, 6.1 | layer 5 |
 
 ### 10.2 Security
@@ -924,6 +933,18 @@ Policy, per action and not per script:
 6. **Rollback is a mode change.** Writes only add until removals are enabled, and removals wait for a person.
 7. **After removals are enabled, anything else that moves assets is a defect** (`baseline.md` section 11). The site
    enforces it by deleting the old ways.
+
+**Ring exits.** A site moves to the next ring (`baseline.md` section 8) only when the exit below has been met and recorded.
+Each exit has zero tolerance for loss-causing discrepancies, and requires coverage: every named case seen at least once.
+The counts are the owner's starting values, with no data behind them, and the owner's to change.
+
+| Exit | Condition |
+|---|---|
+| Ring 0 to 1 | Every property and fault test passes. A check on the build shows no `Write` or `Remove` capability is linked into the read-only build |
+| Ring 1 to 2 | At least **7** consecutive real sweeps, spanning every platform and including a sleeping machine and an absent one. Every difference from the site's own count is explained as an error in that count or a defect in Gardener, and closed. No sweep ended partial without a visible failure |
+| Ring 2 to 3 | Synthetic writes across every route, each verified by both verifiers. A daemon killed mid-write on a real machine leaves only a staged name. A full disk fails safely. Nothing overwritten, nothing torn visible |
+| Ring 3 to 4 | The guard refuses, for real, each bad case: a link, a file held open, a recently written file, a copy with no other verified copy, an approval whose evidence changed. On a filesystem that keeps snapshots, the space freed is measured against what was promised. A listing of everything else in the managed root is identical before and after |
+| Ring 4 to 5 | A quarantine period of **30** days with no restore the owner wanted and no unexplained failure from a missing file, and at least the first **20** quarantined copies reviewed by the owner |
 
 Data at risk now does not wait: originals that exist on one machine are protected by the site's existing means the day
 they are found, not the day `protect` ships.
