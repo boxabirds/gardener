@@ -604,6 +604,12 @@ These add no concept; they are defined so that each is used one way.
   the guard.
 - **Verified**: a copy whose bytes were read back and matched its asset's identity by a verifier. Rule 12 requires two
   independent verifiers before a copy is the only reason another may be removed.
+- **Unverified**: a copy recognised as a copy of a known asset by its size and a sampled signature, and not yet read back
+  in full. It is tracked, never proof: it is never counted as a verified copy, and a full check turns it into a verified
+  one or leaves it unverified with the evidence.
+- **Changing**: a copy still being written: a file of it is held open for writing, or its size or written time moved
+  between two looks at it in one sweep or between sweeps. A changing copy is never recognised as complete, never counted as
+  a copy of an asset and never proposed for removal; it is looked at again at the next sweep.
 - **Difference**: where what policy and claims want and what the copies show disagree. Actions are planned from
   differences.
 - **Actor**: anyone or anything that does something in a journey (section 1.3): a person (**owner**, who decides and
@@ -624,12 +630,13 @@ These are queries over the model, not stored flags, so they cannot drift:
 
 | State | Definition |
 |---|---|
-| tracked | the copy matches a known asset |
+| tracked | the copy matches a known asset (verified, or unverified when only its size and sampled signature matched) |
 | untracked | bytes at a location that match no known asset |
 | claimed | a live claim names this asset at this location |
 | idle | tracked, unclaimed, and not read within the policy's period |
 | unprotected | an original with fewer verified copies, or in fewer roles, than policy requires |
 | stale | not observed by the last sweep that should have seen it |
+| changing | still being written: open for writing, or its size or written time moved between looks (see Changing) |
 | earmarked | chosen for removal; its bytes are still there until its window ends, and the earmark can be lifted before then |
 | unattributed | tracked or untracked bytes that belong to no adopted project |
 

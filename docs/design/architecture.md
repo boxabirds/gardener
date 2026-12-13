@@ -237,13 +237,13 @@ fixed here, and each interface has one owner story in `traceability.md`.
 | `Remove` | Quarantine a copy, or delete a quarantined copy | Two operations. Each receives a **guard** and checks it itself, at the location: the path is inside the managed root, is not a link, has no process holding it open, was not written recently, and every file matches its manifest. Quarantine renames within the volume; delete is accepted only for a copy already in quarantine. The caps, the off switch and the claims check of rule 13 are enforced in core before either is called, never by the adapter |
 | `Transport` | Choose a route and move bytes between two locations | Reports progress; honours the per-route stream cap; never decides what to move |
 | `Transform` | Encode and decode a stream losslessly | Declares its properties: round-trips exactly, deterministic, needs a job. Decode of encode returns the exact bytes |
-| `Kind` | Recognise candidates, compute identity, supply the guard | Identity is by content. A new kind is a new implementation and nothing else |
+| `Kind` | Recognise copies (unverified until read back in full), compute identity, supply the guard | Identity is by content. A new kind is a new implementation and nothing else |
 | `Source` | Open a stream from outside | Independent of kind: a lake asset has a kind and no source |
 | `Snapshot` | Take and check a snapshot of a live database | Runs at the location, inside the probe, through the engine's backup facility. Checks by the engine's integrity check and by row counts |
 | `Bundle` | Write and verify a project's archive | The bundle verifies with coreutils alone |
 | `Scheduler` (read side) | List the demands a scheduler's jobs imply | Read only. The write side (`prepare`, `release`, `where`) is the daemon's own API |
 | `Notifier` | Deliver a proposal, return answers | An answer is authenticated as a person's (section 10.2); a missing answer means do nothing |
-| `StateStore` | Persist the state | One writer; event and state change in one transaction; events are never updated or deleted. Named to avoid clashing with the location role `store` |
+| `StateStore` | Persist the state | One writer; event and state change in one transaction; events are never updated or deleted; events are read newest first, in pages, each resumed by a cursor that names the last event returned. Named to avoid clashing with the location role `store` |
 | `HostTarget` (deployment tooling) | Render, check and optionally apply the files that run the daemon under one host | Output satisfies the host contract (9.1). `apply` uses the access of the person running it and stores nothing. It is not part of the daemon |
 | `Clock` | The current time | The only source of time in the system (A10) |
 
@@ -286,6 +286,9 @@ access, runs it from a temporary folder, reads framed output, and leaves nothing
 - **The dashboard** reads through the API with pagination, never triggers a sweep by being opened, and never blocks the
   writer. Its pages are the headline, locations, projects, proposals, earmarked copies, history and events, and sweep
   health. Which are in the first release is a story's decision.
+- **Only the daemon's own timer starts a sweep in the first release.** No surface (CLI, API, dashboard, MCP server)
+  requests a sweep from a running daemon; a request for one is a later story. The CLI's one-off sweep runs only when no
+  daemon holds the state.
 - **Parity.** What a person can see on the dashboard, an AI agent can read through the MCP server, except confirming.
   Both are tested (section 12).
 
@@ -389,6 +392,12 @@ erDiagram
 - **One transaction per state change and its event.** A state change without its event cannot be committed.
 - **Observations that change nothing record one summary event, not one per file.** This keeps the event table's growth
   tied to what changes, not to how often the lab is looked at.
+- **The first observation of a location records one summary event for the first look, not one event per file.** A
+  location with no earlier complete observation in the state is seen for the first time: every copy row it creates is
+  recorded by that one summary event (marked as the first look, with the counts and capacity), so the largest single burst
+  of the event table is one event, not one per file on the location. From the second complete observation of a location,
+  each copy that appears, changes, disappears or reappears has its own event, as before. A state rebuilt from history alone
+  has no earlier complete observation, so its next observation of each location is again a first look.
 - **Schema migrations are forward-only and versioned.** The daemon refuses a state file newer than itself.
 - **The state file is a database, and an original.** It is protected by the same `Snapshot` mechanism as any database,
   placed in a store and offsite, and each project's provenance is also written into its bundle.
@@ -402,7 +411,7 @@ erDiagram
 - **Asset identity.** For a file, SHA-256. For an asset of several files, SHA-256 of the sorted listing of (relative path,
   size, file hash). A manifest written when the asset enters a store records it.
 - **Recognising a copy elsewhere.** Size, plus a sampled signature (hash of blocks at chosen offsets), at the location.
-  A sampled match is a candidate, never proof.
+  A sampled match is unverified, never proof.
 - **Full hashes are taken only** when an asset is adopted, before any removal, and on the scheduled re-verify. Hashing runs
   at the location.
 - **A changed asset is a new version**, never an overwrite. A name is a hint.
@@ -439,8 +448,8 @@ location's copies become `stale` and nothing is concluded.
 
 ### 7.3 Recognition and attribution
 
-- **Recognition.** Each `Kind` proposes candidates from an observation; identity is confirmed by manifest, or by size and
-  sampled signature, with full verification before any removal.
+- **Recognition.** Each `Kind` proposes matches from an observation; identity is confirmed by manifest, or, for an
+  unverified copy, by size and sampled signature, with full verification before any removal.
 - **Attribution.** Observed bytes, claims and job names are grouped into **proposed projects** by shared path prefix,
   the jobs and claims that name them, and the time they were last active, scored for confidence. The grouping heuristic
   is a story's design; the constraints here are that a proposal states its evidence, one decision confirms it, and a wrong
@@ -735,6 +744,11 @@ flowchart TB
   host, never the daemon, starts, restarts and stops it. A scheduler as host needs care, because the scheduler depends on
   Gardener to prepare assets and Gardener's own task must never wait on itself; the conditions are in 9.1.
 - **The probe is transient.** Nothing resident on a machine, nothing installed, no sudo.
+- **The dashboard and the API listener speak plain HTTP.** Gardener terminates no TLS and holds no certificate or key. A
+  site that wants encryption in transit runs a proxy in front of the listener, which is the site's, as the host is. There
+  is no network listener unless the site's configuration names one (`[api] listen` holds the word `loopback` or an
+  interface name, never an address). The shipped example names `loopback`, which is the intended default; binding beyond
+  loopback is the site's decision and its proxy's concern. The local sockets of the host contract need no listener.
 - **Hosting.** The same daemon runs under any of three hosts (`baseline.md` section 7): a system unit, a scheduler's job, or
   an operator on Kubernetes. Nothing in core assumes which. What every host gets is the contract in 9.1.
 - **Crash recovery.** On start the daemon reads the state, releases expired leases, reports staged names it finds, and
@@ -792,7 +806,8 @@ names every project and path), and the authority of Gardener itself, the `Remove
 | A client calls `release` for another project's claim, or `prepare` for a huge set | Clients are authenticated; a claim names its project; per-client limits are policy |
 | An AI agent or a script confirms a removal | `confirm` waits for a person: answers are authenticated as a person's, and an AI agent can object but never confirm. The MCP server has no tool that confirms or removes, so even a misled AI agent cannot cause a removal |
 | Instructions hidden in data an AI agent reads (a file name, a project description, summary text) | What Gardener returns is data, labelled as such. The MCP server offers no authority that data could be turned against: a misled agent can at most prepare, release, object or declare results for its own project. Per-client limits are policy |
-| The dashboard attacked from a web page (forged requests, injected script) | Served by the daemon on the controller only, or on an interface the site configures; every state-changing request is authenticated and protected against forgery; content is escaped; the dashboard loads nothing from a third party; a confirmation needs a fresh authentication as a person |
+| The dashboard attacked from a web page (forged requests, injected script) | Served by the daemon over plain HTTP, bound only where the site configures it, loopback in the shipped example (TLS is a proxy the site runs, section 9); every state-changing request is authenticated and protected against forgery; content is escaped; the dashboard loads nothing from a third party; a confirmation needs a fresh authentication as a person |
+| An AI agent with a shell runs the CLI as the owner's user, including `gardener projects adopt` | **Known limit of the first release, accepted.** The CLI authenticates by the operating system's identity (a local socket owned by the daemon's user), so a process running as that user, an AI agent with a shell included, can make every answer the CLI offers: adopting, rejecting or editing a project proposal, and stating a class. None of them removes or writes a byte, and removal confirmation is not in the first release. The MCP server is unaffected (it has no answer tool). Closing it needs a way to tell a person from a process running as the same user, which is the open question of how an answer is tied to a person (10.2, section 14) |
 | An approval replayed against changed evidence | Approvals bind to an evidence digest (A5) |
 | The state file tampered with | Events are append-only, enforced by a trigger and the store's interface. The file is protected as an original and its permissions are the owner's only |
 | Sensitive data in bundles | Bundles hold project data. Encryption at rest is **[open]**: a policy per store |
@@ -817,7 +832,7 @@ Performance requirements are about **not slowing the lab down** and **not being 
 | `prepare` latency | When assets are in place, answers with no input or output. Its budget is a number set from the first site's measurement of fetching by hand | Fast path (7.10), checked by a test (section 12) |
 | Transfers | Use the link, not one encrypted stream | Parallel streams per large file; direct routes where possible; per-route caps (7.11) |
 | Competition with experiments | Gardener never degrades a running job | One writer per location, caps on streams and on removals per run, low priority for byte-level work, no in-place rewrite by default |
-| State size | Grows with change, not with sweeps | One summary event per observation that changes nothing (6.1). Growth is to be measured at the first site |
+| State size | Grows with change, not with sweeps | One summary event per observation that changes nothing, and one for a location's first look (6.1). Growth is to be measured at the first site |
 | Reclaim | Seconds to rank, from the state alone | Ranking is over the state and needs no input or output |
 | Dashboard and MCP reads | Do not slow a sweep or a job's `prepare` | Read paths use the state's readers and never the writer; results are paginated and bounded |
 
@@ -983,3 +998,15 @@ pause is proposed; the recoverability windows; how much summarised text counts a
 `prepare` latency budget; the ring-exit counts of section 13 (7 sweeps, 30 days, 20 copies); the cap on streams per route and on bytes removed per run; every new policy key a story's configuration adds (its owner is the site); the algorithm constants carried in each signature, which are not site policy: the sampling block size, the sample count and the display bounds (set in the story that owns the algorithm, and listed here when it does); how recently a copy must have been
 observed for the `prepare` fast path; the interval between sweeps and between scheduled re-verifications; per-client
 limits.
+
+**Algorithm constants.** These numbers are not site policy and are never read from configuration. Each is fixed in the
+story that owns the algorithm, named in one module, and carried in what the algorithm produces, so a change is a new scheme
+and never a misreading of old data. Each is listed here with the story that owns it; a story that adds one adds it here in
+the same commit.
+
+| Constant | Carried in | Owner story | Value |
+|---|---|---|---|
+| Sampling block length (bytes read per sampled block) | every sampled signature, as its scheme version | 6 (`gardener-identity`, sample module) | named in the story, not yet given a value: the owner of the algorithm sets it before the first signature is stored |
+| Sample count (sampled points per file, including the first and last block) | every sampled signature, as its scheme version | 6 (`gardener-identity`, sample module) | as above |
+| Protocol version, frame tags, maximum length of inline content, maximum frame length | the probe's framed protocol header | 5 | named in the story, not yet given a value |
+| Display bound (characters of a name shown before it folds) | none (the dashboard's assets only) | 12 | named in the story, not yet given a value |
