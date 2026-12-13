@@ -496,7 +496,12 @@ acted on.
 
 #### From the blueprint to stories
 
-- A story is one step, or a short run of steps, of one journey, named by identifier and cut as an outcome.
+- A story is an **increment of value**: a vertical slice that runs end to end, one step or a short run of steps of one
+  journey, named by identifier and cut as an outcome. It is never one layer (a type, a table, a trait, a surface).
+- Its design builds **just enough of each layer** for that slice: the parts of the model, the state, the configuration,
+  the adapters and the surfaces the slice uses, and nothing it does not. Layer work is left to the last responsible
+  moment and lands in the first story that needs it, which owns it. Early stories therefore carry most of the layer
+  work and their order is fixed; later stories mostly widen and can be reordered.
 - Its PRD takes the step's **Gardener shows**, **Gardener does** and **where it goes wrong** and makes each an
   acceptance criterion. A failure in this section is as much a requirement as the happy path.
 - Its design may add detail but may not change an actor, a level or a promise. If it must, this section is amended first.
@@ -504,8 +509,8 @@ acted on.
   a complete, useful product: it replaces the manual survey and changes nothing.
 - A story also names the **ring** (section 8) it is proven in. A story may exist to enable a ring (a synthetic asset, a
   second verifier, quarantine) and need implement no journey step. Its acceptance list includes a fault scenario of ring 0.
-- A story is demonstrable on the dashboard and readable through the MCP server, over the simulator, before it is
-  enabled on a real location.
+- A story is demonstrable over the simulator before it is enabled on a real location, through every surface that exists
+  when it ships: once the dashboard and the MCP server exist, each later story shows on both.
 - A step that no story implements is a gap, and a story that neither implements a step nor enables a ring is out of scope.
 
 ## 2. Concepts

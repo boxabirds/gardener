@@ -14,7 +14,9 @@ not this repository's concern) and `docs/design/architecture.md` (how it is buil
   baseline's glossary; do not coin others, and do not use a new word for something that has one ("state", never
   "catalogue"; "event", never "ledger" or "log entry").
 - **Work is tracked in Ceetrix.** Frame work as stories; requirements and design before tasks; a finished task names
-  its commit.
+  its commit. A story is a vertical increment of value whose design builds just enough of each layer for it, and layer
+  work lands in the first story that needs it (`baseline.md` section 1.4, "From the blueprint to stories"). Never cut a
+  story by layer.
 - Tests first. A defect gets a reproducing test before a fix. No magic numbers: periods, thresholds and counts are
   policy in a site's configuration.
 - No branches; work on `main`. Commit with the GitHub no-reply address configured in this checkout.
@@ -40,7 +42,8 @@ result is posted as a comment on the story.
    an amendment with the affected stories listed.
 5. **Safety rules.** Which of the baseline's design rules (section 4) and the architecture's rules (section 4) it relies
    on, and which test layer (architecture section 12) covers each.
-6. **Dependencies.** It needs only earlier stories and creates no cycle.
+6. **Dependencies.** It needs only earlier stories and creates no cycle. It builds no layer element that it does not
+   itself use.
 7. **Scope.** The PRD's acceptance criteria cover everything the design names. No silent reduction.
 8. **Numbers.** Every number is policy with an owner, or is listed in `architecture.md` section 14.
 
