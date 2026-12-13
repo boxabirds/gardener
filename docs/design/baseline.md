@@ -630,6 +630,10 @@ These add no concept; they are defined so that each is used one way.
   Gardener's own creation event, which names the recipe and the content identity. It is the only `regenerable` asset that
   rule 13 lets be removed; it is never a person's data, and a copy whose bytes differ from the recorded identity is not
   it.
+- **Scratch folder**: a folder at a location, inside its managed root and on the same volume as the location's data,
+  where Gardener writes synthetic assets (rings 2 and 3, and the canary) and nothing else. Its default name is
+  `.gardener-scratch` at the root of the managed root; a site may name another. Only synthetic assets are written
+  there, and nothing outside it is written by a synthetic write.
 - **Reachability**: whether a location can be observed now. "Online" and "offline" mean this and nothing else (a
   sleeping laptop is offline). They are never used for whether data can be used in place or must be staged first, and
   the model uses no temperature words (hot, cold) for that either: the `store` and `cache` roles carry it.

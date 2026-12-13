@@ -259,7 +259,10 @@ access, runs it from a temporary folder, reads framed output, and leaves nothing
 - **Protocol versioned.** The daemon refuses a probe whose protocol version differs from its own.
 - **Capability by flag.** It changes nothing but its own temporary folder, removed afterwards, unless started with the write flag, which the ssh adapter passes only to a step
   holding `Write` or `Remove`.
-- **Structured arguments, never shell strings.** A file name is data; it never passes through a shell.
+- **Structured arguments, never shell strings.** A file name is data; it never passes through a shell. The second
+  verifier of rule 12, the host's own checksum tool, is run the same way: locally as a process with the path as one
+  argument, and over the host's access through one fixed command text that reads the path from standard input and
+  hands it to the tool as one argument. Only the hash is read from its output, and core compares it.
 - **What it does at the location.** Sampled signatures, full hashes, free space (physical and logical), the open-file
   check, recognition of a database by its file header, whether a process has it open for writing, the filesystem's type,
   and, for a database, the engine's snapshot and checks.
@@ -398,7 +401,14 @@ erDiagram
   recorded by that one summary event (marked as the first look, with the counts and capacity), so the largest single burst
   of the event table is one event, not one per file on the location. From the second complete observation of a location,
   each copy that appears, changes, disappears or reappears has its own event, as before. A state rebuilt from history alone
-  has no earlier complete observation, so its next observation of each location is again a first look.
+  has no earlier complete observation, so its next observation of each location is again a first look. A first look is
+  a complete observation of the **whole** location (all its configured observe roots); an observation scoped to some
+  folders (the hashing passes of recognition) is never a first look and never ends one.
+- **Recognition records one event per folder, not one per file.** When a kind recognises, attaches, verifies or
+  detaches a folder of an asset, it records one event for that folder, whose evidence carries the folder's root and the
+  number of rows it covers; the rows' own changes are mutations in the same transaction. This holds at the first
+  recognition of a location and after it, so the first recognition of a large store is one event per folder, not one
+  per file.
 - **Schema migrations are forward-only and versioned.** The daemon refuses a state file newer than itself. A table is
   created by a migration of the first story that uses it, so the ten tables arrive with the stories that need them and
   never as empty scaffolding.
@@ -407,7 +417,9 @@ erDiagram
 - **One daemon per state file, guarded.** The daemon takes an exclusive lock on the state file at start and refuses to run if it cannot, so two hosts that both start one (a restart that overlaps its predecessor) cannot both write.
 - **Single writer.** One daemon, write-ahead logging, readers (the CLI and the API's read paths) do not block the writer.
 - **Per-location leases.** A step that writes to a location takes a lease row with an expiry, so one writer per location
-  holds across a daemon crash.
+  holds across a daemon crash. Leases arrive with the first story that runs two writing steps at once (transfers);
+  until then one process holds the instance lock and runs its writing steps one after another, which already gives one
+  writer per location.
 
 ### 6.2 Content identity
 
@@ -1009,12 +1021,24 @@ the same commit.
 
 | Constant | Carried in | Owner story | Value |
 |---|---|---|---|
-| Sampling block length (bytes read per sampled block) | every sampled signature, as its scheme version | 6 (`gardener-identity`, sample module) | named in the story, not yet given a value: the owner of the algorithm sets it before the first signature is stored |
-| Sample count (sampled points per file, including the first and last block) | every sampled signature, as its scheme version | 6 (`gardener-identity`, sample module) | as above |
-| Protocol version, frame tags, maximum length of inline content, maximum frame length | the probe's framed protocol header | 5 | named in the story, not yet given a value |
+| Sampling block length (bytes read per sampled block) | every sampled signature, as its scheme version | 71 (slice 5, `gardener-identity`, sample module) | named in the story, not yet given a value: the owner sets it before the first signature is stored |
+| Sample count (sampled points per file, including the first and last block) | every sampled signature, as its scheme version | 71 (slice 5, `gardener-identity`, sample module) | as above |
+| Protocol version, frame tags, maximum frame length, length of quoted bytes in a refusal | the probe's framed protocol header | 70 (slice 4, `gardener-probe-proto`) | named in the story, not yet given a value |
+| Maximum length of inline content | the probe's framed protocol (its version is bumped when inline content is added) | 71 (slice 5, `gardener-probe-proto`) | named in the story, not yet given a value |
+| Listing format version token and field limits | every comparison listing, as its format version | 70 (slice 4, `gardener-compare`) | named in the story, not yet given a value |
+| Version label length (characters of the listing hash in a model's version label) | every model asset's version label | 71 (slice 5, `gardener-kind-model`) | named in the story, not yet given a value |
 | Display bound (characters of a name shown before it folds) | none (the dashboard's assets only) | 12 | named in the story, not yet given a value |
 | Synthetic content scheme (how a synthetic asset's bytes follow from its recipe) | every synthetic recipe, as its scheme version | 67 (slice 1, `gardener-core`, synthetic module) | scheme version 1: the published splitmix64 generator from the recipe's seed, its output taken little-endian and cut to the recipe's size; the generator's constants are the published algorithm's own |
 
 **Policy keys added by the slices.** Each value is the site's, with no default in code. Registered by story 69 (slice 3)
 for the removal chain of stories 67 and 68: `retire.grace_period`, `removal.window.last_regenerable`, `removal.enabled`,
 `removal.max_bytes_per_run`, `removal.max_removals_per_run`, `removal.recent_write_period`, `state.busy_timeout`.
+Registered by story 70 (slice 4) for the read-only observation of real locations: `observation.timeout` (duration, site
+or location), `location.watermark.high` and `location.watermark.low` (each a used share of physical capacity, site or
+location, optional: a location without them has no verdict), `listing.page_limit` (count: the size of one page of a
+listing the command line prints), `ring.exit.consecutive_sweeps` (count, optional; the owner's starting value is the
+count of section 13). Registered by story 71 (slice 5) for recognition, classes and advisory reclaim:
+`idle.read_period` (duration, site or location), `protection.original.min_copies` (count),
+`protection.original.required_roles` (list of location roles), `reclaim.order` (list of reclaim tiers),
+`reclaim.comparison_window` (duration). Story 72 (slice 6) adds no policy key: synthetic writes and the removal chain
+on real filesystems use the keys above.
