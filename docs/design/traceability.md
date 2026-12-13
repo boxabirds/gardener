@@ -1,6 +1,6 @@
 # Gardener: traceability matrix
 
-Status: **the first release's stories are planned (stories 1 to 13); the rest are placeholders.** Story numbers are labels only and say nothing about order: order is the *Depends on* column. This is a development-process record, not part of Gardener's model. It is not
+Status: **the first release is being re-cut into nine vertical slices (section Slices); stories 1 to 13 remain until each is transferred; the rest are placeholders.** Story numbers are labels only and say nothing about order: order is the *Depends on* column. This is a development-process record, not part of Gardener's model. It is not
 an event: events are runtime facts about assets. This page records which story owns which interface, and which problems
 and baseline sections each story serves, so that the coherence gate in `CLAUDE.md` can be run mechanically.
 
@@ -13,7 +13,37 @@ Rules:
 - **Ring** is the rollout ring (`baseline.md` section 8) a story is proven in. **Released in** is filled when the story ships:
   a release can be cut after any story, so it is a tag, not a plan.
 
+## Slices
+
+The owner decided on 13 December that stories 1 to 13, which were cut by layer, are replaced by nine vertical slices
+(`baseline.md` section 1.4, "From the blueprint to stories"). Each slice is an increment of value whose design builds
+just enough of each layer, and owns the layer work it lands first. An old story is deleted once every requirement and
+design element of it has been transferred to a slice; until then its row below stays. Slices 4 to 9 are added to this
+table by the stories that create them.
+
+| Slice | Story id | Outcome | Epic | Ring | Problems | Journey steps or ring | Layer elements owned | Depends on | Sources (old story anchors) |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | 67 | Watch a synthetic asset whose hold has expired be freed safely, in the simulator | foundations-and-simulator | 0 | P1, P4, P6 | enables ring 0; exercises J7.3 to J7.5 on a synthetic asset only | the minimal model (asset, location, copy, claim, `RetirePolicy`, event, the built-in project, action `retire`, level `confirm`); synthetic recipe, creation record and content scheme; `Clock`, `SimClock`; `Observe` (definition, `Observation::complete`, trailer, capacity); `Remove` (quarantine, delete only from quarantine); the guard and core's removal checks (off switch, caps, claims, removable class, content); `StateStore`, `StateReader`, `MemoryStore`; the event schema, event-name registry and `Evidence::digest`; `plan` first form (`Step::Retire`) and the one `is_stale`; the approval binding; the retire executor and `measure_freed`; the one-location sweep; the removal report; `SimWorld`, `SimFleet`; the Observe, Remove and StateStore contract suites; the core dependency check, vocabulary and hidden-time scans | none | story 1: model.core_types, capability.observe, capability.remove, capability.clock, build.checks (core dependencies only); PRD model.vocabulary, model.independence, model.claim_expires, model.class_evidence (unclassified as original), capability.separate, capability.reason, observe.complete, observe.trailer, observe.capacity, remove.guard_required, remove.guard_refetchable (as synthetic only), remove.inside_root, remove.not_link, remove.matches_manifest, remove.recheck, remove.quarantine_first, remove.core_enforced, clock.reproducible, clock.no_hidden_time, ci.core_dependencies, ci.core_dependencies_named. Story 2: store.interface, store.event_schema, store.observation (per-copy recording); PRD history.change_with_event, history.event_content, history.append_only, history.outlives_bytes, history.assets_immutable, history.summary_event, history.change_events, copy.observation_only. Story 4: kit.world (one location), kit.clock, kit.contract; PRD sim.no_real_locations, sim.clock, sim.looking, sim.contract_suite. Story 7: plan.states (stale, claimed), sweep.run (order of passes, `sweep.completed`); PRD sweep.unobserved_no_conclusion, record.summary_event, record.event_per_change. Placeholder 42: a hold as a claim of origin person with an end. Placeholder 16: the removal chain in ring 0 |
+| 2 | 68 | See a synthetic asset's removal refuse, wait or undo itself under every fault, in the simulator | foundations-and-simulator | 0 (completes it) | P1, P4, P5 | enables ring 0 (its exit's test line) | `Verify` and the two simulated verifiers; the guard's second slot, `VerifiersDisagree`, `VerifierSlotMismatch`, recent-write period; `OpenState` and the location's held-open and recent-write checks; `Remove::restore`; `record_observation_failure` and `observation.failed`; `DetachAsset`, `Restore`; the executor under faults (defer, restore, detach, shortfall); the fault list (ten faults) and fault plan; the in-code scenario runner, expectations and `sim.*` events; seeded generators, the property harness and the ring-0 invariants; the Verify contract suite | 67 | story 1: PRD remove.two_verifiers, remove.not_open, remove.not_recent, observe.success_not_evidence; design TC-14, TC-31, TC-35, TC-36, TC-38, TC-41. Story 2: PRD history.failed_observation; store.observation (failure recording). Story 4: kit.faults (unreachable, lying_success, truncated, bit_flip, snapshot_keeping, changes_between as content change, wrong_class, lying_verification), kit.runner (in code), kit.generators; PRD sim.run (in code), sim.repeatable, sim.steps, sim.expectations, sim.fault_recorded, fault.window, fault.unreachable, fault.lying_success, fault.truncated, fault.bit_flip, fault.snapshot_keeping, fault.changes_between, fault.wrong_class, fault.lying_verification, sim.fault_list_covered, sim.generators, sim.property_seed. Placeholders 29 and 41 in ring 0 |
+| 3 | 69 | Describe the lab in one checked file, drive the simulated removal from the command line, and pick up where it left off after a restart | foundations-and-simulator | 0 | P5, P6, P2 | J1.1, J10.1; enables ring 0 driven from files | the SQLite `StateStore`; the tables `location`, `asset`, `copy`, `claim`, `action`, `event`, `project`, `schema_migration` and their triggers; migrations, `state.created`, `state.migrated`; the instance lock; restart continuity and `copy.missing_from_quarantine`; the site configuration schema (first form: locations with access `simulated`, `[simulation]`, `[policy]`); the policy-key registry and the seven keys of slices 1 and 2; `check-config` and its codes; the example and fixtures; the CLI framework (registry, global options, `Access` NoState, ReadState in process, RecordsState), exit statuses (Success, Finding, Refused, Unusable, Internal); `gardener sweep --once`, `gardener report`; the simulated world file; the scenario file format and `gardener sim` | 67, 68 | story 2: store.file, store.lock, store.schema, store.migrations; PRD state.single_file, state.crash_safe, state.clean_stop, state.readers, state.private_file, state.permissions_warning, state.local_disk_only, state.foreign_file, state.one_writer, state.lock_released, history.tamper_refused, migrations.forward, migrations.event, migrations.refuse_newer, migrations.failure_atomic, migrations.drift. Story 3: site.schema (first form), site.policy_keys (registry, value forms, required), site.validation, site.check_command, site.example; PRD config.single_file, config.check_command, config.no_effects, config.one_reading, config.exit_status, config.machine_readable, config.unreadable, config.version, config.no_store, config.location_facts, config.location_names, config.location_paths, config.policy_known, config.policy_value, config.policy_required, config.no_secrets, config.example, config.invalid_examples. Story 4: kit.scenario, kit.command, the shipped lab; PRD sim.run, sim.exit_status, sim.no_overwrite, sim.state_left, sim.labelled, sim.scenario_file, sim.scenario_check, sim.lab_valid, sim.faults_listing, sim.shipped_lab. Story 7: cli.sweep_report; PRD report.command, sweep.concurrent_sweep. Story 8: cli.framework (registry, global options, access NoState, ReadState in process, RecordsState), cli.output; PRD cli.one_command, cli.output_formats, cli.json_clean, cli.exit_statuses, cli.error_reason, cli.no_daemon_commands, cli.consistent_commands, cli.source_stated (state file only) |
+
+Placeholders absorbed by slices 1 to 3: 42 (the model of a hold; the command to set one stays in 42), 16 (the removal
+chain in ring 0; its proof on a real filesystem is slice 6), 29 and 41 (the guard and the two verifiers in ring 0; their
+proof on real filesystems is slice 6).
+
+**Amendments made for slices 1 to 3 (13 December, under the owner's standing approval for integrity fixes).** Baseline
+rule 12 (for a synthetic asset the two verifiers check the copy against its creation identity), rule 13 (synthetic assets
+may be removed, through quarantine) and the glossary term synthetic asset. Architecture 5.3 (`Remove` gains restore;
+`Verify` added; `Kind` supplies the guard only once a kind has guard facts of its own), 6.1 (a table is created by the
+first story that uses it), 7.5 (synthetic assets and restore on a refused delete), 10.3 (one location's observation is
+held in memory in the first release; streaming is a later story; no file-count cap) and 14 (the synthetic content scheme
+and the slices' policy keys). Slice 2 amends slice 1's interfaces additively (the guard's second slot and recent-write
+period, `ObservedEntry.open_state`, `Remove::restore`, `record_observation_failure`, two mutations, `RetirePolicy`'s
+recent-write period); affected: story 67.
+
 ## Stories
+
+The rows below are the layer stories being replaced. A row is removed when its story is deleted.
 
 | Story | Outcome | Epic | Ring | Released in | Problems served | Journey steps | Baseline sections touched | Interfaces owned or changed | Depends on | Amendments |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -99,11 +129,12 @@ is created. An interface with no owner when a story needs it means the story is 
 
 | Interface | Kind | Defined in | Owner story |
 |---|---|---|---|
-| `plan` (pure function) | function | architecture 5.2, 7.1 | 7 |
+| `plan` (pure function) | function | architecture 5.2, 7.1 | 67 (first form: `Step::Retire`, the one `is_stale`); the ring-1 derivations of old story 7 move to the slices that need them |
 | `reclaim` (pure function) | function | architecture 5.2, 7.7 | 9 |
-| `Observe` | trait | architecture 5.3 | 1 (definition); 5 (the local and ssh implementations); 4 (the simulated fleet and the `Observe` contract suite) |
-| `Write` | trait | architecture 5.3 | 1 (definition); its contract suite belongs to the first story that implements it |
-| `Remove` (quarantine and delete), its guard and core's removal checks | trait | architecture 5.3, baseline rule 13 | 1 (definition); its contract suite belongs to the first story that implements it |
+| `Observe` | trait | architecture 5.3 | 67 (definition, the simulated implementation and the `Observe` contract suite); 68 adds `open_state`; the local and ssh implementations go to slice 4 |
+| `Write` | trait | architecture 5.3 | slice 6 (definition, implementations and contract suite); old story 1 until slice 6 is created |
+| `Remove` (quarantine, delete, restore), its guard and core's removal checks | trait | architecture 5.3, baseline rule 13 | 67 (definition with quarantine and delete, the guard, core's checks, the simulated implementation and the `Remove` contract suite); 68 (restore, held-open and recent-write checks, the guard's second verification); the real implementations go to slice 6 |
+| `Verify` (one verifier per implementation) | trait | architecture 5.3, baseline rule 12 | 68 (definition, simulated verifiers, contract suite); real verifiers go to slices 4 and 6 |
 | `Transport` | trait | architecture 5.3 | |
 | `Transform` | trait | architecture 5.3 | |
 | `Snapshot` | trait | architecture 5.3, 7.9 | |
@@ -112,11 +143,11 @@ is created. An interface with no owner when a story needs it means the story is 
 | `Bundle` | trait | architecture 5.3 | |
 | `Scheduler` (read side) | trait | architecture 5.3 | |
 | `Notifier` | trait | architecture 5.3 | |
-| `StateStore` (including the newest-first, cursor-paged event read) | trait | architecture 5.3 | 2 |
-| `Clock` | trait | architecture 5.3 | 1 |
-| the state file's tables | schema | baseline 4 | 2 |
+| `StateStore` (including the newest-first, cursor-paged event read) | trait | architecture 5.3 | 67 (trait, `MemoryStore`, contract suite); 68 (`record_observation_failure`); 69 (the SQLite implementation); the newest-first read goes to slice 4 |
+| `Clock` | trait | architecture 5.3 | 67 (trait, `SimClock`); the production clock goes to slice 4 |
+| the state file's tables | schema | baseline 4 | 69 (`location`, `asset`, `copy`, `claim`, `action`, `event`, `project`, `schema_migration`); `relation` and `database` go to the first slice that uses them |
 | the probe's framed protocol | protocol | architecture 5.4 | 5 |
-| the site configuration schema | schema | baseline 11, architecture 5.2 | 3 |
+| the site configuration schema | schema | baseline 11, architecture 5.2 | 69 (first form); slice 4 adds access kinds, probe pins, extensions, watermarks, per-location scope, modes; slice 5 kinds; slice 7 `[api] listen` |
 | `prepare`, `release`, `where` | API | baseline 11 | |
 | the bundle's layout | format | architecture 6.3 | |
 | the HTTP API (the one interface the surfaces are clients of) | API | architecture 5.5 | 8 (framework); each story owns the resources of the data it defines |
@@ -124,16 +155,17 @@ is created. An interface with no owner when a story needs it means the story is 
 | the web dashboard's pages | UI | baseline 1.3, architecture 5.5 | 12 |
 | the measurements (names, kinds, labels) | schema | architecture 10.5 | |
 | the metrics extension's endpoint | API | architecture 5.7, 10.5 | |
-| the host contract (liveness, readiness, stop, instance guard) | protocol | architecture 9.1 | 8 |
+| the host contract (liveness, readiness, stop, instance guard) | protocol | architecture 9.1 | 8, moving to slice 7; the instance guard (the lock) is 69's |
 | `HostTarget` (render, check, apply) | trait | architecture 5.3, 5.7 | |
-| the event schema (including the `first look` evidence label of `observation.summary`) | schema | architecture 6.1 | 2 |
-| the policy keys | schema | architecture 11 (rule 7) | 3 |
-| the test kit, fault list and scenario file format | tooling | architecture 12 | 4 |
+| the event schema (including the `first look` evidence label of `observation.summary`) | schema | architecture 6.1 | 67 (schema, registry, the events of the removal chain); 68 and 69 add events; the `first look` label goes to slice 4 |
+| the policy keys | schema | architecture 11 (rule 7) | 69 (registry, value forms, and the seven keys of slices 1 and 2); later slices add their keys there |
+| the test kit, fault list and scenario file format | tooling | architecture 12 | 67 (simulated world and fleet, `SimClock`, contract suites); 68 (fault list, in-code runner, generators); 69 (scenario file format, world file, `gardener sim`) |
 | the proposal record and log | schema | baseline 3 | 9 |
 | the compare listing format | format | baseline 8 | 10 |
 | project proposals, and the project and class answers | answers | baseline 2 | 11 |
-| the CLI | UI | baseline 1.3 | 8 (framework); each story owns its commands |
-| `Evidence::digest` | function | architecture 7.6 | 2 |
+| the CLI | UI | baseline 1.3 | 69 (framework: registry, global options, access NoState, ReadState in process, RecordsState, exit statuses Success, Finding, Refused, Unusable, Internal); the daemon read route and further statuses go to slice 7; each slice owns its commands |
+| `Evidence::digest` | function | architecture 7.6 | 67 |
+| the approval binding (a person's confirmation bound to an evidence digest) | function | architecture 7.6 | 67 |
 | `PostSweepHook` and its registry; the static-asset hook; `hostile-ranges.json`; `Access` and `ExitStatus` | API | architecture 5.5, 9.1 | 8 |
 | the API resources of the data a story defines (`/copies` 6, `/report` and `/sweeps` 7, `/reclaim-proposals` 9, `/projects`, `/project-proposals`, `/class-questions` 11, `/status`, `/locations`, `/assets`, `/events` (newest first, resumed by a cursor), `/health/*` 8) | API | architecture 5.5 | the story named |
 

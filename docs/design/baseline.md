@@ -625,6 +625,11 @@ These add no concept; they are defined so that each is used one way.
   line of it, named `Jn.m`. Stories are cut from steps. **Service blueprint** is section 1.4 itself.
 - **Quarantine**: a folder on the same volume as a copy, to which a retired copy is renamed before its final removal. The
   rename is atomic and reversible until the quarantine is emptied.
+- **Synthetic asset**: an asset that Gardener itself created, with content generated from a recipe it recorded, to
+  prove its own chain (rings 0, 2 and 3, and the canary). Its class is `regenerable` by construction, and the evidence is
+  Gardener's own creation event, which names the recipe and the content identity. It is the only `regenerable` asset that
+  rule 13 lets be removed; it is never a person's data, and a copy whose bytes differ from the recorded identity is not
+  it.
 - **Reachability**: whether a location can be observed now. "Online" and "offline" mean this and nothing else (a
   sleeping laptop is offline). They are never used for whether data can be used in place or must be staged first, and
   the model uses no temperature words (hot, cold) for that either: the `store` and `cache` roles carry it.
@@ -731,9 +736,11 @@ Design rules that follow from the first site's failures:
     publisher's published checksums, where the publisher gives them. Otherwise it stays unclassified and is treated as
     if it were an `original`.
 12. **Two independent verifiers agree before any removal.** The probe's own hash, and a separate run of the host's own
-    checksum tool over the copy that remains. A defect in one cannot produce a false "verified" alone.
-13. **Removal is bounded by what can be lost, at first.** Originals are never removed. Only `refetchable` copies may be,
-    through quarantine, with a small cap on bytes and removals per run, one setting that turns it all off, and claims
+    checksum tool over the copy that remains. A defect in one cannot produce a false "verified" alone. A synthetic asset
+    has no other copy: for it, the two verify the copy to be removed against the identity recorded when Gardener created
+    it, so that nothing but Gardener's own synthetic bytes can be taken for it.
+13. **Removal is bounded by what can be lost, at first.** Originals are never removed. Only `refetchable` copies, and
+    synthetic assets (glossary), may be, through quarantine, with a small cap on bytes and removals per run, one setting that turns it all off, and claims
     supplied by holds a person sets or by a scheduler's job list. Later releases widen this by amending this rule.
 
 ## 5. Kinds, first cut

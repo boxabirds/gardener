@@ -234,10 +234,11 @@ fixed here, and each interface has one owner story in `traceability.md`.
 |---|---|---|
 | `Observe` | List, size and describe what a location holds, and its capacity | Returns a complete observation or an error, never a partial one (A4, A12). Hashing happens at the location. Capacity reports physical and logical bytes and the filesystem type |
 | `Write` | Stage a file, then commit it by rename | Writes only under a temporary name; commit checks the expected content hash; never overwrites |
-| `Remove` | Quarantine a copy, or delete a quarantined copy | Two operations. Each receives a **guard** and checks it itself, at the location: the path is inside the managed root, is not a link, has no process holding it open, was not written recently, and every file matches its manifest. Quarantine renames within the volume; delete is accepted only for a copy already in quarantine. The caps, the off switch and the claims check of rule 13 are enforced in core before either is called, never by the adapter |
+| `Remove` | Quarantine a copy, delete a quarantined copy, or restore a quarantined copy to where it was | Three operations. Quarantine and delete each receive a **guard** and check it themselves, at the location: the path is inside the managed root, is not a link, has no process holding it open, was not written recently, and every file matches its manifest. Quarantine renames within the volume; delete is accepted only for a copy already in quarantine. Restore renames a quarantined copy back to its original path, within the volume, and never over an existing file; it is how a removal refused at the moment of delete is undone. The caps, the off switch and the claims check of rule 13 are enforced in core before quarantine or delete is called, never by the adapter |
+| `Verify` | Compute a copy's content identity at its location, by one named verifier | Read-only, like `Observe`. Each implementation is one verifier (the probe's own hash, or the host's own checksum tool run separately), and says which it is; two verifications agree only when they come from the two different verifiers (rule 12). A verifier's report of success is not evidence until it is compared with the expected identity in core |
 | `Transport` | Choose a route and move bytes between two locations | Reports progress; honours the per-route stream cap; never decides what to move |
 | `Transform` | Encode and decode a stream losslessly | Declares its properties: round-trips exactly, deterministic, needs a job. Decode of encode returns the exact bytes |
-| `Kind` | Recognise copies (unverified until read back in full), compute identity, supply the guard | Identity is by content. A new kind is a new implementation and nothing else |
+| `Kind` | Recognise copies (unverified until read back in full), compute identity, and, once a kind has guard facts of its own, supply them to the guard | Identity is by content. A new kind is a new implementation and nothing else. The guard is built in core without `Kind` until a story needs a kind-specific guard fact (a live pack, a database's writer); the guard method of `Kind` arrives with that story |
 | `Source` | Open a stream from outside | Independent of kind: a lake asset has a kind and no source |
 | `Snapshot` | Take and check a snapshot of a live database | Runs at the location, inside the probe, through the engine's backup facility. Checks by the engine's integrity check and by row counts |
 | `Bundle` | Write and verify a project's archive | The bundle verifies with coreutils alone |
@@ -398,7 +399,9 @@ erDiagram
   of the event table is one event, not one per file on the location. From the second complete observation of a location,
   each copy that appears, changes, disappears or reappears has its own event, as before. A state rebuilt from history alone
   has no earlier complete observation, so its next observation of each location is again a first look.
-- **Schema migrations are forward-only and versioned.** The daemon refuses a state file newer than itself.
+- **Schema migrations are forward-only and versioned.** The daemon refuses a state file newer than itself. A table is
+  created by a migration of the first story that uses it, so the ten tables arrive with the stories that need them and
+  never as empty scaffolding.
 - **The state file is a database, and an original.** It is protected by the same `Snapshot` mechanism as any database,
   placed in a store and offsite, and each project's provenance is also written into its bundle.
 - **One daemon per state file, guarded.** The daemon takes an exclusive lock on the state file at start and refuses to run if it cannot, so two hosts that both start one (a restart that overlaps its predecessor) cannot both write.
@@ -467,7 +470,7 @@ Removal is two-stage. `retire` **earmarks** a copy, with the evidence it relied 
 the window ends **and** the evidence still holds, re-checked at that moment, with another verified copy read back. The
 window depends on recoverability: none when another verified copy exists; longer when it is the last copy of
 something regenerable or the source of a lossy step. Lengths are policy. An earmark can be lifted before the window
-ends. A removal needs two independent verifiers to agree (the probe's hash, and the host's own checksum tool run separately over the copy that remains), and, in the first releases, applies only to `refetchable` copies (7.12). Where a site is in `quarantine` mode (section 13), the copy is renamed into a quarantine folder on the same volume instead of deleted; the rename is atomic and reversible, and a quarantined copy frees no space until the quarantine is emptied. Removal ends with a read-back that the bytes are gone and a measurement of the space freed.
+ends. A removal needs two independent verifiers to agree (the probe's hash, and the host's own checksum tool run separately over the copy that remains), and, in the first releases, applies only to `refetchable` copies (7.12) and to synthetic assets. A synthetic asset (baseline glossary) has no other copy: it is the last copy of something regenerable, so its window is the longer one, and its two verifiers check the copy to be removed against the identity recorded in Gardener's own creation event. A removal refused at the moment of delete restores the copy from quarantine to its original path, never over an existing file. Where a site is in `quarantine` mode (section 13), the copy is renamed into a quarantine folder on the same volume instead of deleted; the rename is atomic and reversible, and a quarantined copy frees no space until the quarantine is emptied. Removal ends with a read-back that the bytes are gone and a measurement of the space freed.
 
 ### 7.6 Approval binding
 
@@ -828,7 +831,7 @@ Performance requirements are about **not slowing the lab down** and **not being 
 | Concern | Requirement | Design |
 |---|---|---|
 | Sweep cost | Proportional to what changed, not to what exists | Change detection by size and modification time; manifests; sampled signatures; hashing at the location; full hashes only where the chain needs them (6.2) |
-| Observation of a large location | Bounded memory; streamed | The probe streams records; the daemon consumes them as they arrive |
+| Observation of a large location | Bounded memory; streamed (a later story) | In the first release one location's observation is held in memory whole, as one complete-or-error value (A4); the probe frames records and the daemon checks the trailer before recording. Streaming, so that memory is bounded by a page of records and not by the location, is a later story; no file-count cap is set in its place |
 | `prepare` latency | When assets are in place, answers with no input or output. Its budget is a number set from the first site's measurement of fetching by hand | Fast path (7.10), checked by a test (section 12) |
 | Transfers | Use the link, not one encrypted stream | Parallel streams per large file; direct routes where possible; per-route caps (7.11) |
 | Competition with experiments | Gardener never degrades a running job | One writer per location, caps on streams and on removals per run, low priority for byte-level work, no in-place rewrite by default |
@@ -1010,3 +1013,8 @@ the same commit.
 | Sample count (sampled points per file, including the first and last block) | every sampled signature, as its scheme version | 6 (`gardener-identity`, sample module) | as above |
 | Protocol version, frame tags, maximum length of inline content, maximum frame length | the probe's framed protocol header | 5 | named in the story, not yet given a value |
 | Display bound (characters of a name shown before it folds) | none (the dashboard's assets only) | 12 | named in the story, not yet given a value |
+| Synthetic content scheme (how a synthetic asset's bytes follow from its recipe) | every synthetic recipe, as its scheme version | 67 (slice 1, `gardener-core`, synthetic module) | scheme version 1: the published splitmix64 generator from the recipe's seed, its output taken little-endian and cut to the recipe's size; the generator's constants are the published algorithm's own |
+
+**Policy keys added by the slices.** Each value is the site's, with no default in code. Registered by story 69 (slice 3)
+for the removal chain of stories 67 and 68: `retire.grace_period`, `removal.window.last_regenerable`, `removal.enabled`,
+`removal.max_bytes_per_run`, `removal.max_removals_per_run`, `removal.recent_write_period`, `state.busy_timeout`.
