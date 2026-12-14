@@ -243,7 +243,8 @@ evidence, so an AI agent can act on it or explain it. What a surface returns fro
 text) is data; an AI agent treats it so.
 
 **Parity.** A capability that is visible to a person on the dashboard is available to an AI agent through the MCP server,
-except confirming, which only a person does. A change to the interface is reflected in all four surfaces in the same story,
+except a person's answers (confirming, stating a class, recording or explaining a comparison, answering about a
+project), which only a person makes. A change to the interface is reflected in all four surfaces in the same story,
 or the story says why not.
 
 ### 1.4 The service blueprint

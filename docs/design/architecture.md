@@ -223,6 +223,11 @@ flowchart LR
 | Sweep and report | The sweep runner, and the report read model | The sweep and the report | `gardener-sweep`, `gardener-report` |
 | Build checks | The read-only build check and the dependency check (5.6), run in CI | The checks | `xtask`, `gardener-ring0-tests` |
 | Test kit | The simulated fleet, fault injection, contract suites, generators | Test infrastructure | `gardener-testkit` |
+| Runtime | The daemon's process: start, health, stop, reload, its own sweep timer, the post-sweep hooks, status, diagnostics (story 73) | The process life and the hook registry | `gardener-runtime` |
+| API | The HTTP API framework: versions, resource registry, errors, pages, evidence, channels and identity, the static-file hook, the one table of hostile characters, the resource contract suite (story 73) | The interface every surface is a client of | `gardener-api` |
+| Resources | The resource modules that serve the data of slices 1 to 6 (story 73); later stories add their own modules | The resource definitions | `gardener-resources` |
+| Client | The typed client over the daemon's local channels, and the in-process client over the same dispatcher, used by the CLI and the MCP server (story 73) | The client side of the interface | `gardener-client` |
+| Surface tests | Test only: the parity tests between the dashboard's page-data manifest, the MCP server and the CLI (story 74); no product crate depends on it | The parity checks | `gardener-surface-tests` |
 | Daemon and CLI | Composition only: wires the above from configuration | Nothing else | `gardener` |
 
 ### 5.3 Capability interfaces
@@ -293,7 +298,10 @@ access, runs it from a temporary folder, reads framed output, and leaves nothing
 - **Only the daemon's own timer starts a sweep in the first release.** No surface (CLI, API, dashboard, MCP server)
   requests a sweep from a running daemon; a request for one is a later story. The CLI's one-off sweep runs only when no
   daemon holds the state.
-- **Parity.** What a person can see on the dashboard, an AI agent can read through the MCP server, except confirming.
+- **The CLI reaches the API** over the daemon's local channels or, when no daemon answers, through the same dispatcher
+  in its own process; commands that need no state, or that compute from a file given on the command line, use neither.
+- **Parity.** What a person can see on the dashboard, an AI agent can read through the MCP server, except a person's
+  answers (confirming, stating a class, recording or explaining a comparison, answering about a project).
   Both are tested (section 12).
 
 ### 5.6 Dependency rule
@@ -414,6 +422,8 @@ erDiagram
   never as empty scaffolding.
 - **The state file is a database, and an original.** It is protected by the same `Snapshot` mechanism as any database,
   placed in a store and offsite, and each project's provenance is also written into its bundle.
+- **Project proposals and decisions are `project.*` events, never a table.** Story 75's migration adds a unique index
+  on the project's name and indexes for attribution, and no new table.
 - **One daemon per state file, guarded.** The daemon takes an exclusive lock on the state file at start and refuses to run if it cannot, so two hosts that both start one (a restart that overlaps its predecessor) cannot both write.
 - **Single writer.** One daemon, write-ahead logging, readers (the CLI and the API's read paths) do not block the writer.
 - **Per-location leases.** A step that writes to a location takes a lease row with an expiry, so one writer per location
@@ -753,8 +763,12 @@ flowchart TB
   M1 -. "bulk bytes, direct" .-> STORE
 ```
 
-- **One daemon per site, one state file, one writer.** The CLI is a client except for commands that need no daemon
-  (`check-config`, `sim`).
+- **One daemon per site, one state file, one writer.** The CLI is a client of the API, over the daemon's local channels
+  or the in-process dispatcher; commands that need no state (`check-config`, `sim`, `observe`, `compare format`,
+  `version`) open nothing, and commands that sweep or touch a location (`sweep --once`, `synthetic write`,
+  `copies verify`) are refused while a daemon holds the state. In the write-capable build the daemon's own timer runs
+  the same fleet sweep as `sweep --once`, including the removal chain of synthetic assets (rule 13); in the read-only
+  build it changes no managed or observed folder.
 - **No host is the default.** The daemon is host-neutral; a site picks a host, and the host's extension packages it. The
   host, never the daemon, starts, restarts and stops it. A scheduler as host needs care, because the scheduler depends on
   Gardener to prepare assets and Gardener's own task must never wait on itself; the conditions are in 9.1.
@@ -822,7 +836,7 @@ names every project and path), and the authority of Gardener itself, the `Remove
 | An AI agent or a script confirms a removal | `confirm` waits for a person: answers are authenticated as a person's, and an AI agent can object but never confirm. The MCP server has no tool that confirms or removes, so even a misled AI agent cannot cause a removal |
 | Instructions hidden in data an AI agent reads (a file name, a project description, summary text) | What Gardener returns is data, labelled as such. The MCP server offers no authority that data could be turned against: a misled agent can at most prepare, release, object or declare results for its own project. Per-client limits are policy |
 | The dashboard attacked from a web page (forged requests, injected script) | Served by the daemon over plain HTTP, bound only where the site configures it, loopback in the shipped example (TLS is a proxy the site runs, section 9); every state-changing request is authenticated and protected against forgery; content is escaped; the dashboard loads nothing from a third party; a confirmation needs a fresh authentication as a person |
-| An AI agent with a shell runs the CLI as the owner's user, including `gardener projects adopt` | **Known limit of the first release, accepted.** The CLI authenticates by the operating system's identity (a local socket owned by the daemon's user), so a process running as that user, an AI agent with a shell included, can make every answer the CLI offers: adopting, rejecting or editing a project proposal, and stating a class. None of them removes or writes a byte, and removal confirmation is not in the first release. The MCP server is unaffected (it has no answer tool). Closing it needs a way to tell a person from a process running as the same user, which is the open question of how an answer is tied to a person (10.2, section 14) |
+| An AI agent with a shell runs the CLI as the owner's user, including `gardener projects adopt` | **Known limit of the first release, accepted.** The CLI authenticates by the operating system's identity (a local socket owned by the daemon's user), so a process running as that user, an AI agent with a shell included, can make every answer the CLI offers: adopting, rejecting or editing a project proposal, stating a class, recording a comparison, and confirming a retire proposal (story 72). None of the project, class and comparison answers removes or writes a byte; a confirmed retire proposal can remove only a synthetic asset Gardener itself created, in a scratch folder, through quarantine (rule 13), so the most such a process can lose is Gardener's own synthetic bytes. The MCP server is unaffected (it has no answer tool). Closing it needs a way to tell a person from a process running as the same user, which is the open question of how an answer is tied to a person (10.2, section 14) |
 | An approval replayed against changed evidence | Approvals bind to an evidence digest (A5) |
 | The state file tampered with | Events are append-only, enforced by a trigger and the store's interface. The file is protected as an original and its permissions are the owner's only |
 | Sensitive data in bundles | Bundles hold project data. Encryption at rest is **[open]**: a policy per store |
@@ -999,7 +1013,9 @@ Questions:
 - **Reading a store's existing layout:** configuration of the model kind, or a second kind?
 - **Job outputs:** a job's save step is a produced asset belonging to a project, or a file the job owns? Probably the
   former; confirm with the site.
-- **Which grouping heuristic** proposes projects well enough to confirm in one reading (7.3).
+- **Which grouping heuristic** proposes projects well enough to confirm in one reading (7.3). The first heuristic (story
+  75) proposes one project per folder directly under a managed root, with the same name across locations; the owner
+  judges the grain after the first real sweep.
 - **How a job file declares its assets and project** so that it stays readable and portable.
 - **Relations in retirement:** may a base model go while its fine-tune stays?
 - **Databases:** whether lakes and bare git repositories share the concept; how an engine is told apart beyond the file
@@ -1027,7 +1043,10 @@ the same commit.
 | Maximum length of inline content | the probe's framed protocol (its version is bumped when inline content is added) | 71 (slice 5, `gardener-probe-proto`) | named in the story, not yet given a value |
 | Listing format version token and field limits | every comparison listing, as its format version | 70 (slice 4, `gardener-compare`) | named in the story, not yet given a value |
 | Version label length (characters of the listing hash in a model's version label) | every model asset's version label | 71 (slice 5, `gardener-kind-model`) | named in the story, not yet given a value |
-| Display bound (characters of a name shown before it folds) | none (the dashboard's assets only) | 12 | named in the story, not yet given a value |
+| Display bound (characters of a name shown before it folds) | none (the dashboard's assets only) | 73 (slice 7, `gardener-dashboard`; was story 12) | named in the story, not yet given a value |
+| API versions (`API_VERSION_CURRENT`, `API_VERSIONS_SERVED`), channel folder suffix (`SOCKET_DIR_SUFFIX`), the value of `ExitStatus::Unavailable`, request head and body bounds (`MAX_REQUEST_HEAD_LEN`, `MAX_REQUEST_BODY_LEN`), diagnostic reason bound (`DIAGNOSTIC_REASON_MAX_LEN`), listen entry bound (`LISTEN_ENTRY_MAX_LEN`) | the API's version label and every reply; the daemon's channel folder name; the CLI's exit status | 73 (slice 7, `gardener-api`, `gardener-runtime`, `gardener-cli`) | named in the story, not yet given a value |
+| Toolset version (`TOOLSET_VERSION`), name-filter length (`NAME_FILTER_MAX_LEN`), argument length (`ARGUMENT_MAX_LEN`), lab text bound (`LAB_TEXT_MAX_LEN`), input message bound (`INPUT_MESSAGE_MAX_LEN`), protocol revisions supported (`MCP_PROTOCOL_REVISIONS`, the published revisions chosen at implementation) | every tool description, handshake and result; the tools' input schemas; every labelled lab text | 74 (slice 8, `gardener-mcp`) | named in the story, not yet given a value |
+| Project identifier and name length (`PROJECT_ID_MAX_LEN`) | every project identifier and name | 75 (slice 9, `gardener-core`, project model) | named in the story, not yet given a value: the owner sets it before the first project is adopted |
 | Synthetic content scheme (how a synthetic asset's bytes follow from its recipe) | every synthetic recipe, as its scheme version | 67 (slice 1, `gardener-core`, synthetic module) | scheme version 1: the published splitmix64 generator from the recipe's seed, its output taken little-endian and cut to the recipe's size; the generator's constants are the published algorithm's own |
 
 **Policy keys added by the slices.** Each value is the site's, with no default in code. Registered by story 69 (slice 3)
@@ -1040,5 +1059,5 @@ listing the command line prints), `ring.exit.consecutive_sweeps` (count, optiona
 count of section 13). Registered by story 71 (slice 5) for recognition, classes and advisory reclaim:
 `idle.read_period` (duration, site or location), `protection.original.min_copies` (count),
 `protection.original.required_roles` (list of location roles), `reclaim.order` (list of reclaim tiers),
-`reclaim.comparison_window` (duration). Story 72 (slice 6) adds no policy key: synthetic writes and the removal chain
+`reclaim.comparison_window` (duration). Registered by story 73 (slice 7) for the daemon and the API: `sweep.interval` (duration), `api.request_timeout` (duration), `api.concurrent_requests_max` (count, at least one); each is optional at `check-config` (a warning names it) and required by the daemon; the setting `[api] listen` (entries `loopback` or an interface name, never an address; none means no network listener); and `listing.page_limit` (story 70) is also the API's page size cap, so there is no separate API page key. Stories 74 (slice 8) and 75 (slice 9) add no policy key. Story 72 (slice 6) adds no policy key: synthetic writes and the removal chain
 on real filesystems use the keys above.
